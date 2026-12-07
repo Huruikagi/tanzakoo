@@ -35,7 +35,7 @@ tokio = { version = "1", features = [
   "macros",
 ] }
 agent-client-protocol = { version = "=5.6.1", features = ["process"] }
-rmcp = { version = "=3.12.0", features = ["transport-io"] }
+rmcp = { version = "=3.12.1", features = ["transport-io"] }
 thiserror = "2"
 tracing = "0.1"
 ts-rs = { version = "12", features = ["serde-compat"] }
@@ -76,7 +76,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 async-process = "2.5"
 futures = "0.3.34"
 tauri-winrt-notification = "0.8.1"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "UI_Notifications",
   "Win32_Storage_Packaging_Appx",
   "Win32_System_Registry",
