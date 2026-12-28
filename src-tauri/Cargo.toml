@@ -75,7 +75,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 [target.'cfg(windows)'.dependencies]
 async-process = "2.5"
 futures = "0.3.34"
-tauri-winrt-notification = "0.8.1"
+tauri-winrt-notification = "0.9.0"
 windows = { version = "0.101", features = [
   "UI_Notifications",
   "Win32_Storage_Packaging_Appx",
