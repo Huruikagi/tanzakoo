@@ -6,6 +6,7 @@
 
 - React / Vite / Tailwind / shadcn/ui、Lucide、Resizable、dnd kit、Zustand、CodeMirror、react-markdownを導入した。
 - SQLite / rusqlite、ACP Rust SDK 2.1.0、rmcp 3.3.0、Tokio / Serde / thiserror / ts-rsを導入した。
+- 2026-12-30、`@agentclientprotocol/codex-acp` 2.18.0・Codex 0.180.0へ更新した。`gpt-6.3-astra` のモデル情報と新規・再開時の推論強度をローカル模擬APIで確認した。起動時の計測無効化に加え、別モデルに初回発言を送るACPの自動タイトル生成をパッチで止めた。Codexが常時公開するMCPリソース用の3ツールについては、TanzakooのMCPがリソースとテンプレートを公開せず、未登録ファイルのURIを指定しても読み取りを拒否することを検証する。画像参照は新版で有効な `features.view_image = false` で無効化している。
 - Codex ACPは2026-10-15に `@agentclientprotocol/codex-acp` 2.2.2へ更新した。同アダプターが指定するCodex 0.160.1には `gpt-6.1-sol` のモデル定義があり、0.156.1で欠けていた推論強度とモデル情報に対応する。起動時のanalytics / OTel無効化パッチを移植し、LICENSE・NOTICEは更新先の原本と同一であることを確認した。実Codex・ACPとローカル模擬APIで、Solの新規会話・再開時にモデル情報の警告が出ないこと、推論強度の変更・カード作成・承認待ち提案・ファイル操作制限を検証した。ステージ済みWindowsランタイムでも会話経路を検証した。今回の更新では実ChatGPTアカウントやmacOS配布物の検証は行っていない。
 - 以前の実接続確認ではCodex・Claudeともに起票・会話再開・変更提案・停止を検証した。2026-09-27にはCodex ACP 1.13.1・Codex 0.156.1でLuna対応と公開仲介の実API応答を確認した。現在のClaude接続方針は `notes/product-idea.md` を参照する。
 - miseでNode 24.21.0とpnpm 12.4.2を導入・実行確認した。`packageManager` も同期済み。

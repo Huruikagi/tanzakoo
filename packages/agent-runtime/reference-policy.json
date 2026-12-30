@@ -8,7 +8,6 @@
     "log_user_prompt": false
   },
   "agents": { "max_threads": 1 },
-  "tools": { "view_image": false },
   "features": {
     "shell_tool": false,
     "unified_exec": false,

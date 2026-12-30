@@ -4,16 +4,15 @@ import {
   mkdtempSync,
   mkdirSync,
   realpathSync,
-  rmSync,
   existsSync,
   readdirSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -58,6 +57,7 @@ for (const route of [
   "gateway-custom-model",
   "plan-board",
   "plan-sol-board",
+  "plan-astra-63-resources",
   "plan-custom-model",
 ]) {
   test(
@@ -70,13 +70,19 @@ for (const route of [
       const boardPath = join(dir, "board.db");
       const planMode = route.startsWith("plan-");
       const boardMode = route.endsWith("-board");
+      const resourceMode = route.endsWith("-resources");
+      const withMcp = boardMode || resourceMode;
+      const privateFile = join(dir, "private.txt");
+      if (resourceMode) writeFileSync(privateFile, "unregistered fixture content");
       const model = route.endsWith("custom-model")
         ? "review-fixture-model"
         : route === "plan-sol-board"
           ? "gpt-6.1-sol"
-          : boardMode || route === "gateway-luna"
-            ? "gpt-6-luna"
-            : "gpt-6-astra";
+          : resourceMode
+            ? "gpt-6.3-astra"
+            : boardMode || route === "gateway-luna"
+              ? "gpt-6-luna"
+              : "gpt-6-astra";
       mkdirSync(home);
       writeFileSync(join(home, "config.toml"), inheritedTelemetry);
       const requests = [];
@@ -95,6 +101,7 @@ for (const route of [
           let body = "";
           for await (const chunk of request) body += chunk;
           requests.push(JSON.parse(body));
+          assert.equal(requests.at(-1).model, model, "unexpected auxiliary model request");
           if (planMode) {
             assert.equal(request.headers.originator, "Tanzakoo");
             const input = requests.at(-1);
@@ -123,9 +130,17 @@ for (const route of [
             role: "assistant",
             content: [{ type: "output_text", text: "REVIEW_OK", annotations: [] }],
           };
-          if (boardMode && requests.length <= 2) {
+          if (withMcp && requests.length <= 2) {
             let code;
-            if (requests.length === 1) {
+            if (resourceMode) {
+              // The board is a tools-only server. Codex's generic MCP helpers
+              // must not expose local files outside the reference tools.
+              const uri = JSON.stringify(pathToFileURL(privateFile).href);
+              code =
+                requests.length === 1
+                  ? "text(await tools.list_mcp_resources({})); text(await tools.list_mcp_resource_templates({}));"
+                  : `text(await tools.read_mcp_resource({server:"tanzakoo",uri:${uri}}));`;
+            } else if (requests.length === 1) {
               const groups =
                 requests[0].tools ??
                 requests[0].input
@@ -217,6 +232,7 @@ for (const route of [
             env: planMode ? { TANZAKOO_PLAN_MODEL: model } : { TANZAKOO_REVIEW_MODEL: model },
             onRequest: (request) => {
               assert.equal(request.method, "session/request_permission");
+              if (resourceMode) return { outcome: { outcome: "cancelled" } };
               const option = request.params.options.find((o) => o.kind === "allow_once");
               assert.ok(option);
               return { outcome: { outcome: "selected", optionId: option.optionId } };
@@ -248,9 +264,9 @@ for (const route of [
             "src-tauri/target/debug",
             process.platform === "win32" ? "tanzakoo.exe" : "tanzakoo",
           );
-        if (boardMode)
+        if (withMcp)
           assert.ok(existsSync(binary), "Build the current Tanzakoo binary before this test");
-        const mcpServers = boardMode
+        const mcpServers = withMcp
           ? [{ name: "tanzakoo", command: binary, args: ["--mcp", boardPath, "codex"], env: [] }]
           : [];
         const session = await client.request("session/new", { cwd: dir, mcpServers });
@@ -291,10 +307,23 @@ for (const route of [
         });
         assert.equal(result.stopReason, "end_turn");
         assert.deepEqual(failures, []);
-        assert.equal(requests.length, boardMode ? 3 : 1);
-        assert.ok(requests.every((request) => request.model === model));
-        if (planMode && boardMode)
+        assert.equal(requests.length, withMcp ? 3 : 1);
+        if (planMode && withMcp)
           assert.ok(requests.every((request) => request.reasoning?.effort === "high"));
+        if (resourceMode) {
+          const resultText = (index) =>
+            requests[index].input
+              .find(
+                (item) =>
+                  item.type === "custom_tool_call_output" && item.call_id === `call_${index}`,
+              )
+              .output.map((part) => part.text);
+          const listing = resultText(1);
+          assert.ok(listing.includes('{"resources":[]}'));
+          assert.ok(listing.includes('{"resourceTemplates":[]}'));
+          assert.match(resultText(2).join("\n"), /-32601: resources\/read/);
+          assert.doesNotMatch(JSON.stringify(requests), /unregistered fixture content/);
+        }
         assert.ok(
           client.notifications.some((m) => m.params?.update?.content?.text === "REVIEW_OK"),
         );
@@ -338,8 +367,8 @@ for (const route of [
           cwd: dir,
           mcpServers,
         });
-        assert.equal(requests.length, boardMode ? 3 : 1);
-        if (planMode && boardMode) {
+        assert.equal(requests.length, withMcp ? 3 : 1);
+        if (planMode && withMcp) {
           await client.request("session/set_config_option", {
             sessionId: session.sessionId,
             configId: "model",
@@ -355,8 +384,9 @@ for (const route of [
           sessionId: session.sessionId,
           prompt: [{ type: "text", text: "Reply REVIEW_OK again." }],
         });
-        assert.equal(requests.length, boardMode ? 4 : 2);
-        if (planMode && boardMode) assert.equal(requests.at(-1).reasoning?.effort, "low");
+        assert.deepEqual(failures, []);
+        assert.equal(requests.length, withMcp ? 4 : 2);
+        if (planMode && withMcp) assert.equal(requests.at(-1).reasoning?.effort, "low");
         if (!route.endsWith("custom-model")) {
           assert.doesNotMatch(
             JSON.stringify(client.notifications) + client.diagnostics(),
@@ -393,7 +423,8 @@ for (const route of [
         server.closeAllConnections();
         await new Promise((done) => server.close(done));
         assert.ok(realpathSync(dir).startsWith(`${tempRoot}${sep}tanzakoo-review-`));
-        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        // Retry at the affected child path while Windows releases Codex's home.
+        await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     },
   );

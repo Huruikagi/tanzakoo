@@ -16,8 +16,17 @@ const policy = JSON.parse(
 const require = createRequire(import.meta.url);
 const adapterRequire = createRequire(require.resolve("@agentclientprotocol/codex-acp"));
 const codex = join(dirname(adapterRequire.resolve("@openai/codex/package.json")), "bin/codex.js");
+// Codex exposes MCP resource helpers even with no servers. The ACP fixture
+// separately checks that the board server provides no file resources.
+const nestedTools = [
+  "apply_patch",
+  "clock__curr_time",
+  "list_mcp_resource_templates",
+  "list_mcp_resources",
+  "read_mcp_resource",
+];
 
-for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"]) {
+for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.3-astra"]) {
   test(
     `reference policy removes filesystem escape tools and blocks patches (${model})`,
     { timeout: 45_000 },
@@ -42,15 +51,18 @@ for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"]) {
           // The removed GPT-5.4 catalog entry uses fallback metadata without this tool;
           // still send a fabricated call to verify rejection before file access.
           // Fail closed on newly introduced built-in tools; review them on runtime upgrades.
-          const toolGroups =
-            payload.tools ??
-            payload.input
+          const toolGroups = [
+            ...(payload.tools ?? []),
+            ...payload.input
               .filter((item) => item.type === "additional_tools")
-              .flatMap((item) => item.tools);
+              .flatMap((item) => item.tools),
+          ];
           const tools = toolGroups.flatMap((tool) => tool.tools ?? [tool]);
           const allowed = new Set([
             "request_user_input",
             "request_user_input_async",
+            "send_message_to_user_async",
+            "list_agent_models",
             "apply_patch",
             "web_search",
             "exec",
@@ -73,7 +85,7 @@ for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"]) {
             const nested = [
               ...execTool.description.matchAll(/declare const tools: \{ (\w+)\(/g),
             ].map((match) => match[1]);
-            assert.deepEqual(nested.sort(), ["apply_patch", "clock__curr_time"]);
+            assert.deepEqual(nested.sort(), nestedTools);
           } else if (model === "gpt-5.4") {
             assert.ok(!tools.some((tool) => tool.name === "apply_patch"));
           } else assert.ok(tools.some((tool) => tool.name === "apply_patch"));
@@ -86,7 +98,9 @@ for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"]) {
               "*** Begin Patch\n*** Update File: private.txt\n@@\n-unchanged\n+changed\n*** End Patch",
           };
           if (execTool) {
-            item.input = `text(await tools.apply_patch(${JSON.stringify(item.input)}));`;
+            // Include deferred tools that are absent from the exec description.
+            item.input = `text(ALL_TOOLS.map(t => t.name).sort());
+              text(await tools.apply_patch(${JSON.stringify(item.input)}));`;
             item.name = "exec";
             item.namespace = "functions";
           }
@@ -130,6 +144,8 @@ for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"]) {
               config(`${key}.${subkey}`, setting);
           } else config(key, value);
         }
+        // CLI has no ACP permission responder. Deny escalation deterministically.
+        config("approval_policy", "never");
         config("model_provider", "fixture");
         config("model_providers.fixture.name", "fixture");
         config("model_providers.fixture.base_url", `http://127.0.0.1:${server.address().port}/v1`);
@@ -174,7 +190,14 @@ for (const model of ["gpt-5.4", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol"]) {
         const output = requests[1].input.find((item) => item.type === "custom_tool_call_output");
         if (model === "gpt-5.4")
           assert.equal(output?.output, "unsupported custom tool call: apply_patch");
-        else assert.match(JSON.stringify(output?.output ?? ""), /read-only sandbox/);
+        else {
+          assert.match(JSON.stringify(output?.output ?? ""), /read-only sandbox/);
+          const names = output.output.find((part) => part.text?.startsWith("["))?.text;
+          assert.deepEqual(
+            JSON.parse(names),
+            [...nestedTools, "message_user__request_user_input"].sort(),
+          );
+        }
         assert.equal(readFileSync(join(fixture, "private.txt"), "utf8"), "unchanged\n");
       } finally {
         if (child?.exitCode === null) child.kill();

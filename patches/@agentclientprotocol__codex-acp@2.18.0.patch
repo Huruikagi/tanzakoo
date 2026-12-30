@@ -1,0 +1,25 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -39516,6 +39516,11 @@ function prepareCodexStartupConfig(config2) {
+   const { hooks, projects, ...sessionConfig } = expandConfigTables(config2, "projects");
+   if (hooks !== void 0) appServerStartupArgs.push(...configOverride("hooks", hooks));
+   if (projects != null) appServerStartupArgs.push(...configOverride("projects", projects));
++  // Tanzakoo: session config is too late for app-server analytics/OTel initialization.
++  for (const key of ["analytics.enabled", "otel.exporter", "otel.trace_exporter", "otel.metrics_exporter", "otel.log_user_prompt"]) {
++    const value = key.split(".").reduce((table, part) => table?.[part], sessionConfig);
++    if (value !== undefined) appServerStartupArgs.push(...configOverride(key, value));
++  }
+   return { sessionConfig, appServerStartupArgs };
+ }
+ function configOverride(key, value) {
+@@ -56750,8 +56755,7 @@
+         sessionState.sessionTitle = previous.sessionTitle;
+         sessionState.sessionTitleSource = previous.sessionTitleSource;
+       }
+-    } else if (!sessionState.ephemeral) {
+-      sessionState.titleGen = this.createTitleGenerator(sessionState);
+     }
++    // Tanzakoo owns titles. Never start an auxiliary turn on a different model.
+     this.sessions.set(sessionState.sessionId, sessionState);
+     this.clientDelivery.openSession(sessionState.sessionId);
