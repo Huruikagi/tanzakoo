@@ -16,6 +16,8 @@ pub mod store;
 pub mod system_message;
 
 mod commands;
+#[cfg(feature = "personal-claude")]
+mod mobile;
 #[cfg(all(target_os = "macos", feature = "sandbox-validation"))]
 pub mod sandbox_check;
 
@@ -49,6 +51,8 @@ pub fn run() {
                 projects: Arc::new(Mutex::new(projects::Projects::open(dir)?)),
                 runtime: Arc::new(agent::AgentRuntime::default()),
             });
+            #[cfg(feature = "personal-claude")]
+            mobile::start(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

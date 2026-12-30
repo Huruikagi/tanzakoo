@@ -16,6 +16,53 @@ pub(crate) async fn send_prompt(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
+    let event_app = app.clone();
+    let emit: agent::Emit = Arc::new(move |event| {
+        let _ = event_app.emit("agent-event", event);
+    });
+    start_prompt(
+        &state,
+        app,
+        Prompt {
+            project_id,
+            conversation_id,
+            text,
+            references,
+            question_answers,
+            ui_language,
+        },
+        emit,
+        None,
+    )?
+    .await
+}
+
+pub(crate) struct Prompt {
+    pub project_id: String,
+    pub conversation_id: String,
+    pub text: String,
+    pub references: Vec<CardReference>,
+    pub question_answers: Option<Vec<QuestionAnswer>>,
+    pub ui_language: Option<language::Language>,
+}
+
+/// Return only after the runtime is reserved and the message is durable.
+/// Mobile can then detach the turn from the lifetime of the HTTP request.
+pub(crate) fn start_prompt(
+    state: &AppState,
+    app: tauri::AppHandle,
+    prompt: Prompt,
+    emit: agent::Emit,
+    mobile_agent: Option<&str>,
+) -> Result<impl Future<Output = Result<(), String>> + Send + 'static + use<>, String> {
+    let Prompt {
+        project_id,
+        conversation_id,
+        text,
+        references,
+        question_answers,
+        ui_language,
+    } = prompt;
     if text.trim().is_empty() || text.len() > 100_000 || references.len() > 20 {
         return Err("メッセージは1〜100000バイト、参照は20件以内にしてください。".into());
     }
@@ -33,6 +80,11 @@ pub(crate) async fn send_prompt(
         }
         let connection =
             agent::connection::Connection::select(&state.runtime, &conversation.agent)?;
+        if let Some(expected) = mobile_agent
+            && (connection.review.is_some() || conversation.agent != expected)
+        {
+            return Err("PCで会話の接続先を確認してください。".into());
+        }
         if connection.review.is_none() && !external {
             chatgpt_plan::require_account(connection.plan.as_ref())?;
         }
@@ -57,52 +109,50 @@ pub(crate) async fn send_prompt(
             ui_language.unwrap_or_default(),
         )
         .map_err(|error| error.system_message())?;
-    let event_app = app.clone();
-    let emit: agent::Emit = Arc::new(move |event| {
-        let _ = event_app.emit("agent-event", event);
-    });
-    let result = agent::run(
-        store.clone(),
-        runtime.clone(),
-        conversation_id.clone(),
-        message.text,
-        references,
-        ui_language.unwrap_or_default(),
-        cancel,
-        emit.clone(),
-    )
-    .await;
-    if let Err(error) = &result {
-        let _ = store.append_message(&conversation_id, "error", error.clone(), vec![]);
-    }
-    drop(guard);
-    emit(agent::AgentEvent {
-        conversation_id: conversation_id.clone(),
-        kind: "finished".into(),
-        text: result.as_ref().err().cloned().unwrap_or_default(),
-        detail: None,
-    });
-    let succeeded = matches!(
-        result,
-        Ok(agent_client_protocol::schema::v1::StopReason::EndTurn)
-    );
-    // OS notification callbacks must never hold the completed chat request open.
-    tauri::async_runtime::spawn(async move {
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            crate::desktop_notifications::completed(
-                &app,
-                crate::desktop_notifications::NotificationTarget {
-                    project_id,
-                    conversation_id,
-                },
-                ui_language.unwrap_or_default(),
-                succeeded,
-            ),
+    Ok(async move {
+        let result = agent::run(
+            store.clone(),
+            runtime.clone(),
+            conversation_id.clone(),
+            message.text,
+            references,
+            ui_language.unwrap_or_default(),
+            cancel,
+            emit.clone(),
         )
         .await;
-    });
-    result.map(|_| ())
+        if let Err(error) = &result {
+            let _ = store.append_message(&conversation_id, "error", error.clone(), vec![]);
+        }
+        drop(guard);
+        emit(agent::AgentEvent {
+            conversation_id: conversation_id.clone(),
+            kind: "finished".into(),
+            text: result.as_ref().err().cloned().unwrap_or_default(),
+            detail: None,
+        });
+        let succeeded = matches!(
+            result,
+            Ok(agent_client_protocol::schema::v1::StopReason::EndTurn)
+        );
+        // OS notification callbacks must never hold the completed chat request open.
+        tauri::async_runtime::spawn(async move {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                crate::desktop_notifications::completed(
+                    &app,
+                    crate::desktop_notifications::NotificationTarget {
+                        project_id,
+                        conversation_id,
+                    },
+                    ui_language.unwrap_or_default(),
+                    succeeded,
+                ),
+            )
+            .await;
+        });
+        result.map(|_| ())
+    })
 }
 
 #[tauri::command]

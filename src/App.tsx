@@ -62,7 +62,10 @@ export default function App() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void api
-      .subscribe((event) => useWorkspace.getState().event(event))
+      .subscribe((event) => {
+        if (event.kind === "mobile-change") void refresh();
+        else useWorkspace.getState().event(event);
+      })
       .then((stop) => {
         if (disposed) stop();
         else unlisten = stop;

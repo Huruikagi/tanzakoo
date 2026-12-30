@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc -b && vite build",
+    "build:mobile": "vite build --config vite.mobile.config.ts",
+    "mobile": "node scripts/mobile.mjs",
+    "build:mobile-host": "tauri build --debug --features personal-claude --config src-tauri/tauri.personal.conf.json --no-bundle",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
     "runtime:stage": "node scripts/stage-runtime.mjs",

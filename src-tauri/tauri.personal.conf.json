@@ -1,6 +1,10 @@
 {
   "productName": "Tanzakoo Personal",
   "identifier": "dev.huruikagi.tanzakoo.personal",
+  "build": {
+    "beforeDevCommand": "pnpm build:mobile && pnpm dev",
+    "beforeBuildCommand": "pnpm build && pnpm build:mobile"
+  },
   "app": {
     "windows": [
       {

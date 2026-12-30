@@ -7,7 +7,7 @@ rust-version = "1.90"
 default-run = "tanzakoo"
 
 [features]
-personal-claude = []
+personal-claude = ["dep:axum"]
 public-distribution = []
 app-sandbox = []
 sandbox-validation = ["app-sandbox"]
@@ -20,6 +20,11 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = [
+  "http1",
+  "json",
+  "tokio",
+], optional = true }
 tauri = { version = "2.12.1", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
