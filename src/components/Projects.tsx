@@ -1,8 +1,8 @@
 import { t, systemMessage } from "@/lib/i18n";
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { FolderOpen, Plus, NotebookPen, Save, Trash2 } from "lucide-react";
+import { FolderOpen, Plus, NotebookPen, Save, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -163,21 +164,65 @@ function CreateProject({ onCreated }: { onCreated: () => void }) {
 
 function ProjectMemory() {
   useTranslation();
-  const { snapshot, projectDrafts, act } = useWorkspace(
-    useShallow((s) => ({ snapshot: s.snapshot, projectDrafts: s.projectDrafts, act: s.act })),
+  const { snapshot, projectDrafts, act, busy, switching, needsPermission } = useWorkspace(
+    useShallow((s) => ({
+      snapshot: s.snapshot,
+      projectDrafts: s.projectDrafts,
+      act: s.act,
+      busy: s.busy,
+      switching: s.switching,
+      needsPermission: s.permissions.length > 0,
+    })),
   );
   const project = snapshot.project;
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [request, setRequest] = useState<"running" | { message: string } | null>(null);
+  const proposalsRef = useRef<HTMLElement>(null);
   const { value, dirty, stale, update, reset } = editDraft(
     { name: project.name, memory: project.memory, revision: project.revision },
     projectDrafts[project.id],
     (next) => {
       useWorkspace.getState().draftProject(project.id, next);
       setMessage("");
+      if (request !== "running") setRequest(null);
     },
   );
-  const proposals = snapshot.memoryProposals.filter((p) => p.state === "pending");
+  const proposals = snapshot.memoryProposals.filter((p) => p.state === "pending").reverse();
+  const hasCards = snapshot.cards.some((card) => !card.deleted);
+  function suggestionHint() {
+    if (request === "running") return needsPermission ? t("操作の確認を待っています") : null;
+    if (request) return systemMessage(request.message);
+    if (!hasCards) return t("ボードにカードを追加すると利用できます。");
+    if (dirty) return t("依頼する前に、下書きを保存するか取り消してください。");
+    if (busy) return t("AIの処理が終わってから依頼できます。");
+    return t("現在のチャットでAIに依頼します。適用するまでメモリは変わりません。");
+  }
+  async function suggestMemory() {
+    const workspace = useWorkspace.getState();
+    setMessage("");
+    setRequest("running");
+    workspace.setChatOpen(true);
+    const sent = await workspace.send(
+      t(
+        "カードからプロジェクトメモリの変更を提案してください。get_boardで保存済みの全カードと現在のメモリを読み、今後の会話でも共有したい目的・制約・進め方を整理してください。未決事項や未適用の提案は確定扱いせず、既存の有効な内容を残してください。変更があれば、根拠のカードを理由に添えてpropose_memory_changeで1件にまとめてください。変更が不要なら理由だけ答えてください。カードの追加・変更・移動は不要です。",
+      ),
+      workspace.newChatAgent,
+      { useReferences: false },
+    );
+    const latest = useWorkspace.getState();
+    if (!sent || latest.error) {
+      setRequest({ message: latest.chatError ?? latest.error ?? t("操作に失敗しました。") });
+      return;
+    }
+    const previousIds = new Set(proposals.map((p) => p.id));
+    const added = latest.snapshot.memoryProposals.some(
+      (p) => p.state === "pending" && !previousIds.has(p.id),
+    );
+    setRequest(added ? null : { message: t("新しい変更提案はありません。") });
+    if (added && !latest.projectDrafts[project.id])
+      requestAnimationFrame(() => proposalsRef.current?.scrollIntoView({ block: "start" }));
+  }
   async function save() {
     setSaving(true);
     const result = await act({
@@ -256,7 +301,28 @@ function ProjectMemory() {
         )}
       </div>
       <output aria-live="polite">{systemMessage(message)}</output>
-      <Proposals count={proposals.length}>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!hasCards || dirty || saving || request === "running" || !!busy || switching}
+          onClick={() => void suggestMemory()}
+        >
+          <Sparkles />
+          {request === "running" ? t("提案を作成中…") : t("カードから変更を提案")}
+        </Button>
+        <output className="text-xs text-muted-foreground" aria-live="polite">
+          {suggestionHint()}
+        </output>
+        {request && (
+          <DialogClose asChild>
+            <Button size="sm" variant="link">
+              {t("チャットを見る")}
+            </Button>
+          </DialogClose>
+        )}
+      </div>
+      <Proposals count={proposals.length} ref={proposalsRef}>
         {proposals.map((p) => (
           <ProposalCard
             key={p.id}

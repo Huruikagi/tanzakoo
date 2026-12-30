@@ -1,11 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Projects } from "./Projects";
 import { api, emptySnapshot } from "@/lib/api";
+import { setLanguage } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (original) => ({
+  ...(await original<typeof import("@/lib/api")>()),
   native: true,
   emptySnapshot: {
     project: { id: "a", name: "アプリA", memory: "個人用", revision: 1 },
@@ -20,7 +22,14 @@ vi.mock("@/lib/api", () => ({
     agents: [],
     consents: [],
   },
-  api: { action: vi.fn(), createProject: vi.fn(), switchProject: vi.fn(), deleteProject: vi.fn() },
+  api: {
+    action: vi.fn(),
+    createProject: vi.fn(),
+    switchProject: vi.fn(),
+    deleteProject: vi.fn(),
+    send: vi.fn(),
+    snapshot: vi.fn(),
+  },
 }));
 vi.mock("./MarkdownEditor", () => ({
   MarkdownEditor: ({
@@ -35,9 +44,27 @@ vi.mock("./MarkdownEditor", () => ({
 }));
 beforeEach(() => {
   vi.resetAllMocks();
+  Element.prototype.scrollIntoView = vi.fn();
   useWorkspace.setState({
     snapshot: {
       ...emptySnapshot,
+      cards: [
+        {
+          id: "card",
+          title: "通知",
+          body: "通知なし",
+          status: "decided",
+          revision: 1,
+          position: 1,
+          source: "user",
+          questions: [],
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      consents: ["codex"],
+      conversations: [{ id: "chat", title: "相談", agent: "codex", sessionId: null, createdAt: 1 }],
       memoryProposals: [
         {
           id: "p",
@@ -52,9 +79,96 @@ beforeEach(() => {
     loaded: true,
     switching: false,
     busy: null,
+    chatOpen: false,
+    chatError: null,
+    conversation: "chat",
+    references: [],
+    planStatus: {
+      available: true,
+      accounts: [],
+      active: { id: "a", label: "A", signedIn: true },
+      warning: null,
+    },
     projectDrafts: {},
     error: null,
   });
+});
+it.each([false, true])(
+  "shows the proposed diff without applying it (editing during the request: %s)",
+  async (editing) => {
+    const user = userEvent.setup();
+    const { snapshot, attach } = useWorkspace.getState();
+    attach(snapshot.cards[0], "送信前の引用");
+    const { references } = useWorkspace.getState();
+    useWorkspace.setState({ snapshot: { ...snapshot, memoryProposals: [] }, chatOpen: false });
+    let finish!: () => void;
+    vi.mocked(api.send).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    vi.mocked(api.snapshot).mockResolvedValue(snapshot);
+    render(<Projects />);
+    await user.click(screen.getByRole("button", { name: "プロジェクトメモリ" }));
+    await user.click(screen.getByRole("button", { name: "カードから変更を提案" }));
+    expect(screen.getByRole("button", { name: "提案を作成中…" })).toBeDisabled();
+    expect(api.send).toHaveBeenCalledWith(
+      "chat",
+      expect.stringMatching(/get_board.*未決事項.*propose_memory_change/),
+      [],
+      "a",
+    );
+    expect(useWorkspace.getState().references).toEqual(references);
+    const editor = screen.getByLabelText("プロジェクトメモリ本文");
+    if (editing) await user.type(editor, "の予定");
+    await act(async () => finish());
+    expect(screen.getByLabelText("メモリの差分")).toHaveTextContent("個人用。通知なし");
+    expect(api.action).not.toHaveBeenCalled();
+    if (editing) {
+      expect(editor).toHaveValue("個人用の予定");
+      expect(screen.getByRole("button", { name: "適用する" })).toBeDisabled();
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    } else {
+      expect(editor).toHaveValue("個人用");
+      await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+    }
+  },
+);
+it("explains missing consent and opens the chat without sending", async () => {
+  const user = userEvent.setup();
+  useWorkspace.setState(({ snapshot }) => ({ snapshot: { ...snapshot, consents: [] } }));
+  render(<Projects />);
+  await user.click(screen.getByRole("button", { name: "プロジェクトメモリ" }));
+  await user.click(screen.getByRole("button", { name: "カードから変更を提案" }));
+  expect(screen.getByText("AIへの送信に同意してください。")).toBeVisible();
+  expect(api.send).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "チャットを見る" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(useWorkspace.getState().chatOpen).toBe(true);
+});
+it("uses the UI language and does not count a previous proposal as a new one", async () => {
+  setLanguage("en");
+  const user = userEvent.setup();
+  vi.mocked(api.snapshot).mockResolvedValue(useWorkspace.getState().snapshot);
+  render(<Projects />);
+  await user.click(screen.getByRole("button", { name: "Project memory" }));
+  await user.click(screen.getByRole("button", { name: "Suggest changes from cards" }));
+  expect(api.send).toHaveBeenCalledWith(
+    "chat",
+    expect.stringContaining("Suggest updates to project memory"),
+    [],
+    "a",
+  );
+  expect(screen.getByText("No new changes were proposed.")).toBeVisible();
+});
+it("disables suggestions when all cards are archived", async () => {
+  const user = userEvent.setup();
+  useWorkspace.setState(({ snapshot }) => ({
+    snapshot: { ...snapshot, cards: snapshot.cards.map((card) => ({ ...card, deleted: true })) },
+  }));
+  render(<Projects />);
+  await user.click(screen.getByRole("button", { name: "プロジェクトメモリ" }));
+  expect(screen.getByRole("button", { name: "カードから変更を提案" })).toBeDisabled();
 });
 it("keeps memory unchanged until approval and prevents applying over a draft", async () => {
   const user = userEvent.setup();
@@ -67,7 +181,9 @@ it("keeps memory unchanged until approval and prevents applying over a draft", a
   expect(api.action).not.toHaveBeenCalled();
   await user.type(screen.getByLabelText("プロジェクトメモリ本文"), "の予定");
   expect(screen.getByRole("button", { name: "適用する" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "カードから変更を提案" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "取り消す" }));
+  expect(screen.getByRole("button", { name: "カードから変更を提案" })).toBeEnabled();
   vi.mocked(api.action).mockResolvedValue({
     ...emptySnapshot,
     project: { ...emptySnapshot.project, memory: "個人用。通知なし", revision: 2 },
@@ -133,4 +249,5 @@ it("disables deletion while the agent is running", async () => {
   render(<Projects />);
   await user.click(screen.getByRole("button", { name: "プロジェクトメモリ" }));
   expect(screen.getByRole("button", { name: "プロジェクトを削除" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "カードから変更を提案" })).toBeDisabled();
 });
