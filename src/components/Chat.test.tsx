@@ -76,6 +76,7 @@ const topic: Card = {
   revision: 2,
   position: 1,
   source: "user",
+  questions: [],
   deleted: false,
   createdAt: 1,
   updatedAt: 2,
@@ -422,6 +423,8 @@ function proposalSnapshot() {
       cardId: card.id,
       baseRevision: card.revision,
       beforeTitle: card.title,
+      beforeQuestions: [],
+      questions: [],
       beforeBody: card.body,
       title: card.title,
       body: "提案された本文",
@@ -488,7 +491,7 @@ it("excludes drafts, archived and outdated cards, and replaces the list when swi
         ...blocked.map((c) => ({ ...snapshot.proposals[0]!, id: `p-${c.id}`, cardId: c.id })),
       ],
     },
-    drafts: { [topic.id]: { title: topic.title, body: "編集中", revision: 2 } },
+    drafts: { [topic.id]: { title: topic.title, body: "編集中", questions: [], revision: 2 } },
   });
   vi.mocked(api.action).mockResolvedValue(snapshot);
   render(<Chat />);

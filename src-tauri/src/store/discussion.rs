@@ -48,6 +48,7 @@ fn save_move(db: &Connection, card: &mut Card) -> Result<()> {
             && p.base_revision == card.revision
             && p.before_title == card.title
             && p.before_body == card.body
+            && p.before_questions == card.questions
         {
             p.base_revision += 1;
             put(db, "proposal", &p.id, &p)?;

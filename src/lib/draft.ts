@@ -6,9 +6,12 @@ export function editDraft<T extends { revision: number }>(
   saved: T,
   draft: T | undefined,
   setDraft: (value: T | null) => void,
+  differs?: (a: T, b: T) => boolean,
 ) {
   const changed = (value: T) =>
-    (Object.keys(saved) as (keyof T)[]).some((k) => k !== "revision" && value[k] !== saved[k]);
+    differs
+      ? differs(saved, value)
+      : (Object.keys(saved) as (keyof T)[]).some((k) => k !== "revision" && value[k] !== saved[k]);
   const value = draft ?? saved;
   const dirty = changed(value);
   return {

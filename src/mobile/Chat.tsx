@@ -5,6 +5,7 @@ import type { CardReference } from "../bindings/CardReference";
 import type { ChoiceQuestion } from "../bindings/ChoiceQuestion";
 import type { QuestionAnswer } from "../bindings/QuestionAnswer";
 import type { Controls } from "./use-companion";
+import { discussionPrompt } from "../lib/card-questions";
 
 const agents = new Map([
   ["codex", "ChatGPT"],
@@ -85,7 +86,15 @@ function Questions({
   );
 }
 
-export function Chat({ view, live, writing, busy, change }: Controls) {
+export function Chat({
+  view,
+  live,
+  writing,
+  busy,
+  change,
+  discussion,
+  clearDiscussion,
+}: Controls & { discussion?: CardReference; clearDiscussion?: () => void }) {
   const { conversations, messages, questions, cards, consents } = view;
   const [selected, setSelected] = useState(
     () => live?.conversationId ?? messages.at(-1)?.conversationId ?? conversations.at(-1)?.id,
@@ -114,19 +123,21 @@ export function Chat({ view, live, writing, busy, change }: Controls) {
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [id, history.length, streaming, pending.length, creating]);
 
-  async function send(answers?: QuestionAnswer[]) {
-    if (!conversation || !canSend || busy || writing || (!answers && !draft.text.trim())) return;
+  async function send(answers?: QuestionAnswer[], topic?: CardReference) {
+    if (!conversation || !canSend || busy || writing || (!answers && !topic && !draft.text.trim()))
+      return;
     const saved = await change({
       type: "send",
       agent: conversation.agent,
       conversationId: id,
-      text: answers ? t("質問への回答") : draft.text,
-      references: !answers && draft.reference ? [draft.reference] : [],
+      text: topic ? discussionPrompt(topic) : answers ? t("質問への回答") : draft.text,
+      references: topic ? [topic] : !answers && draft.reference ? [draft.reference] : [],
       questionAnswers: answers,
     });
     if (saved) {
       follow.current = true;
-      if (!answers) update({ text: "", reference: undefined });
+      if (topic) clearDiscussion?.();
+      else if (!answers) update({ text: "", reference: undefined });
     }
   }
 
@@ -269,6 +280,29 @@ export function Chat({ view, live, writing, busy, change }: Controls) {
             void send();
           }}
         >
+          {discussion && (
+            <div>
+              <small>{discussionPrompt(discussion)}</small>
+              <div className="toolbar">
+                <button type="button" onClick={clearDiscussion}>
+                  {t("キャンセル")}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    busy ||
+                    writing ||
+                    !cards.some(
+                      (c) => c.id === discussion.cardId && c.revision === discussion.revision,
+                    )
+                  }
+                  onClick={() => void send(undefined, discussion)}
+                >
+                  {t("AIと話し合う")}
+                </button>
+              </div>
+            </div>
+          )}
           {draft.reference && (
             <button
               type="button"

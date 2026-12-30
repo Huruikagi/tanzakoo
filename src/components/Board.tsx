@@ -4,7 +4,8 @@ import { useState, type Ref } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { DragDropProvider, DragOverlay, useDroppable, type DragEndEvent } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
-import { GripVertical, Plus, Search, Sparkles } from "lucide-react";
+import { Check, CircleHelp, GripVertical, Plus, Search, Sparkles } from "lucide-react";
+import { matchesCard, openCount } from "@/lib/card-questions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -49,6 +50,7 @@ function TopicView({
 }) {
   useTranslation();
   const selected = useWorkspace((s) => s.selected === card.id);
+  const remaining = openCount(card);
   const proposals = useWorkspace(
     (s) => s.snapshot.proposals.filter((p) => p.cardId === card.id && p.state === "pending").length,
   );
@@ -69,9 +71,19 @@ function TopicView({
         <h3>{card.title}</h3>
         {card.body && <p>{card.body}</p>}
       </button>
-      {proposals > 0 && (
+      {(remaining > 0 || proposals > 0) && (
         <div className="topic-bottom">
-          <span className="proposal-dot">{t("{{value0}}件の変更提案", { value0: proposals })}</span>
+          {remaining > 0 && (
+            <span className="open-count">
+              <CircleHelp size={12} />
+              {t("未決 {{value0}}件", { value0: remaining })}
+            </span>
+          )}
+          {proposals > 0 && (
+            <span className="proposal-dot">
+              {t("{{value0}}件の変更提案", { value0: proposals })}
+            </span>
+          )}
         </div>
       )}
     </article>
@@ -127,6 +139,7 @@ export function Board() {
   const { snapshot, act } = useWorkspace(useShallow((s) => ({ snapshot: s.snapshot, act: s.act })));
   const empty = snapshot.cards.every((c) => c.deleted);
   const [search, setSearch] = useState("");
+  const [onlyOpen, setOnlyOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [open, setOpen] = useState(false);
   const [pendingMove, setPendingMove] = useState<Card | null>(null);
@@ -138,11 +151,7 @@ export function Board() {
       ? { ...card, status: pendingMove.status, position: pendingMove.position }
       : card,
   );
-  const cards = placedCards.filter(
-    (c) =>
-      !c.deleted &&
-      `${c.title}\n${c.body}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-  );
+  const cards = placedCards.filter((c) => !c.deleted && matchesCard(c, search, onlyOpen));
   function onDragEnd(event: DragEndEvent) {
     setDragging(false);
     if (
@@ -189,6 +198,8 @@ export function Board() {
     if (result) {
       const created = result.cards.find((c) => c.title === title.trim() && !c.deleted && !c.body);
       if (created) useWorkspace.getState().select(created.id);
+      setOnlyOpen(false);
+      setSearch("");
       setTitle("");
       setOpen(false);
     }
@@ -206,6 +217,15 @@ export function Board() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <Button
+          size="sm"
+          variant={onlyOpen ? "secondary" : "outline"}
+          aria-pressed={onlyOpen}
+          onClick={() => setOnlyOpen(!onlyOpen)}
+        >
+          {onlyOpen ? <Check /> : <CircleHelp />}
+          {t("未決事項あり")}
+        </Button>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button variant="outline" size="sm" disabled={!native}>
@@ -240,6 +260,9 @@ export function Board() {
           </DialogContent>
         </Dialog>
       </div>
+      {!empty && cards.length === 0 && (
+        <output className="board-welcome">{t("一致するカードがありません。")}</output>
+      )}
       {empty && (
         <div className="board-welcome">
           <p>{t("カードを作るか、AIと話して論点を出してみましょう。")}</p>

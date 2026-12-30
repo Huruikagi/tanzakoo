@@ -38,6 +38,7 @@ export const card: Card = {
   revision: 1,
   position: 1,
   source: "codex",
+  questions: [],
   deleted: false,
   createdAt: 1,
   updatedAt: 1,
@@ -93,6 +94,8 @@ it("rechecks unsaved edits when a queued batch starts", async () => {
     cardId: card.id,
     baseRevision: card.revision,
     beforeTitle: card.title,
+    beforeQuestions: [],
+    questions: [],
     beforeBody: card.body,
     title: card.title,
     body: "提案",
@@ -113,7 +116,9 @@ it("rechecks unsaved edits when a queued batch starts", async () => {
     .mockResolvedValue(snapshot);
   const refreshing = useWorkspace.getState().refresh();
   const approving = useWorkspace.getState().act({ type: "applyProposals", ids: [proposal.id] });
-  useWorkspace.getState().draft(card.id, { title: card.title, body: "編集中", revision: 1 });
+  useWorkspace
+    .getState()
+    .draft(card.id, { title: card.title, body: "編集中", questions: [], revision: 1 });
   await Promise.resolve();
   finish(snapshot);
   await refreshing;
@@ -181,7 +186,9 @@ describe("card archive", () => {
 });
 describe("card references and drafts", () => {
   it("reconciles drafts when a consent response includes a concurrent column move", async () => {
-    useWorkspace.getState().draft(card.id, { title: card.title, body: "編集中", revision: 1 });
+    useWorkspace
+      .getState()
+      .draft(card.id, { title: card.title, body: "編集中", questions: [], revision: 1 });
     vi.mocked(api.setConsent).mockResolvedValue({
       ...emptySnapshot,
       cards: [{ ...card, status: "discuss", revision: 2 }],
@@ -189,6 +196,7 @@ describe("card references and drafts", () => {
     await useWorkspace.getState().setConsent("codex", true);
     expect(useWorkspace.getState().drafts[card.id]).toEqual({
       title: card.title,
+      questions: [],
       body: "編集中",
       revision: 2,
     });
@@ -196,7 +204,7 @@ describe("card references and drafts", () => {
   it("keeps a content draft editable when only the card's column changes", async () => {
     useWorkspace
       .getState()
-      .draft(card.id, { title: card.title, body: "編集中の本文", revision: 1 });
+      .draft(card.id, { title: card.title, body: "編集中の本文", questions: [], revision: 1 });
     vi.mocked(api.snapshot).mockResolvedValue({
       ...emptySnapshot,
       cards: [{ ...card, status: "discuss", revision: 2 }],
@@ -204,6 +212,7 @@ describe("card references and drafts", () => {
     await useWorkspace.getState().refresh();
     expect(useWorkspace.getState().drafts[card.id]).toEqual({
       title: card.title,
+      questions: [],
       body: "編集中の本文",
       revision: 2,
     });
@@ -221,7 +230,9 @@ describe("card references and drafts", () => {
     expect(api.action).not.toHaveBeenCalled();
   });
   it("keeps unsaved edits when a background snapshot changes", async () => {
-    useWorkspace.getState().draft(card.id, { title: card.title, body: "私の下書き", revision: 1 });
+    useWorkspace
+      .getState()
+      .draft(card.id, { title: card.title, body: "私の下書き", questions: [], revision: 1 });
     vi.mocked(api.snapshot).mockResolvedValue({
       ...emptySnapshot,
       cards: [{ ...card, body: "別の変更", revision: 2 }],
@@ -229,12 +240,36 @@ describe("card references and drafts", () => {
     await useWorkspace.getState().refresh();
     expect(useWorkspace.getState().drafts[card.id]).toEqual({
       title: card.title,
+      questions: [],
       body: "私の下書き",
       revision: 1,
     });
   });
 });
+it("keeps question-only drafts stale when the saved questions change independently", async () => {
+  const question = { id: "q", text: "何時？", resolved: false };
+  useWorkspace.getState().draft(card.id, { ...card, questions: [question] });
+  await useWorkspace.getState().setArchived(card.id, true);
+  expect(api.action).not.toHaveBeenCalled();
+  vi.mocked(api.snapshot).mockResolvedValue({
+    ...emptySnapshot,
+    cards: [{ ...card, revision: 2, questions: [{ ...question, text: "別の変更" }] }],
+  });
+  await useWorkspace.getState().refresh();
+  expect(useWorkspace.getState().drafts[card.id].revision).toBe(1);
+});
 describe("chat lifecycle", () => {
+  it("sends only the question reference without consuming composer attachments", async () => {
+    const state = useWorkspace.getState();
+    state.attach(card);
+    const pending = useWorkspace.getState().references;
+    const reference = { ...pending[0], quote: "何時？" };
+    useWorkspace.setState({ conversation: "c1" });
+    vi.mocked(api.snapshot).mockResolvedValue(state.snapshot);
+    await state.send("相談", "codex", { cardReference: reference });
+    expect(api.send).toHaveBeenCalledWith("c1", "相談", [reference], "a");
+    expect(useWorkspace.getState().references).toEqual(pending);
+  });
   it.each([null, "c1"])(
     "broadens the board in %s without consuming references or duplicating sends",
     async (selected) => {
@@ -300,7 +335,9 @@ describe("chat lifecycle", () => {
     expect(useWorkspace.getState().busy).toBeNull();
   });
   it("clears references and previous errors on conversation selection without losing drafts", () => {
-    useWorkspace.getState().draft(card.id, { title: card.title, body: "編集中", revision: 1 });
+    useWorkspace
+      .getState()
+      .draft(card.id, { title: card.title, body: "編集中", questions: [], revision: 1 });
     for (const id of ["history", null]) {
       useWorkspace.setState({ chatError: "Response stopped." });
       useWorkspace.getState().attach(card);
@@ -431,8 +468,8 @@ describe("project isolation", () => {
         b: { name: "B", memory: "B draft", revision: 1 },
       },
       drafts: {
-        [card.id]: { title: "A", body: "A draft", revision: 1 },
-        other: { title: "B", body: "B draft", revision: 1 },
+        [card.id]: { title: "A", body: "A draft", questions: [], revision: 1 },
+        other: { title: "B", body: "B draft", questions: [], revision: 1 },
       },
     });
     useWorkspace.getState().attach(card);
@@ -533,7 +570,9 @@ describe("project isolation", () => {
     useWorkspace.getState().select("other");
     useWorkspace.getState().select(card.id);
     useWorkspace.getState().attach(card);
-    useWorkspace.getState().draft(card.id, { title: card.title, body: "Aの下書き", revision: 1 });
+    useWorkspace
+      .getState()
+      .draft(card.id, { title: card.title, body: "Aの下書き", questions: [], revision: 1 });
     const b = { ...emptySnapshot, project: { id: "b", name: "B", memory: "Bの前提", revision: 1 } };
     vi.mocked(api.switchProject).mockResolvedValueOnce(b).mockResolvedValueOnce(a);
     expect(await useWorkspace.getState().changeProject("b")).toBe(true);

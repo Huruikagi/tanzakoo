@@ -82,6 +82,9 @@ export function ExportDecisions() {
                 value0: cards.length,
               })}
             </p>
+            {cards.some((c) => c.questions.some((q) => !q.resolved)) && (
+              <p>{t("未決事項は決定と区別して各カードの末尾に出力します。")}</p>
+            )}
             <ul className="list-disc pl-5">
               <li>{t("index.md — 読み方と決定事項の一覧")}</li>
               <li>{t("project.md — プロジェクトの背景・前提")}</li>

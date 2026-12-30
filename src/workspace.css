@@ -232,12 +232,14 @@ summary:focus-visible {
   font-weight: 600;
 }
 .board-toolbar {
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
   padding: 20px 24px 16px;
   align-items: center;
 }
 .search-field {
+  min-width: min(130px, 100%);
   position: relative;
   flex: 1;
   max-width: 270px;
@@ -383,7 +385,20 @@ summary:focus-visible {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.open-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #fcf0d9;
+  color: #895317;
+  font-size: 10px;
+  font-weight: 600;
+}
 .topic-bottom {
+  gap: 5px;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -544,6 +559,7 @@ summary:focus-visible {
   padding: 20px;
 }
 .detail-meta {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;

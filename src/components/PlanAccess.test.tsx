@@ -12,7 +12,7 @@ vi.mock("@/lib/api", async (original) => ({
 }));
 const account = { id: "account-a", label: "Account A", signedIn: true };
 const status = { available: true, accounts: [account], active: null, warning: null };
-const draft = { title: "Draft", body: "keep draft", revision: 1 };
+const draft = { title: "Draft", body: "keep draft", questions: [], revision: 1 };
 const reference = { cardId: "card-a", title: "Card A", revision: 1, quote: "" };
 beforeEach(() => {
   vi.resetAllMocks();

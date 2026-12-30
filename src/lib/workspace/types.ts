@@ -16,7 +16,7 @@ export type Permission = {
   title: string;
   request: { options: { optionId: string; name: string; kind: string }[]; toolCall: unknown };
 };
-export type Draft = { title: string; body: string; revision: number };
+export type Draft = Pick<Card, "title" | "body" | "questions" | "revision">;
 /** What the single agent slot is doing. `conversation: null` means the first message is creating one. */
 export type Busy =
   | { kind: "chat"; conversation: string | null }
@@ -90,7 +90,11 @@ export type Workspace = {
   send: (
     text: string,
     agent: string,
-    options?: { useReferences?: boolean; questionAnswers?: QuestionAnswer[] },
+    options?: {
+      useReferences?: boolean;
+      questionAnswers?: QuestionAnswer[];
+      cardReference?: CardReference;
+    },
   ) => Promise<boolean>;
   broadenTopics: () => Promise<boolean>;
   event: (event: AgentEvent) => void;

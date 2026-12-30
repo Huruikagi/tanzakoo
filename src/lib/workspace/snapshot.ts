@@ -1,4 +1,5 @@
 import type { Snapshot } from "@/bindings/Snapshot";
+import { cardChanged } from "../card-questions";
 import type { Workspace, Draft } from "./types";
 
 // Serialize snapshot reads and mutations so a slow earlier read cannot overwrite a newer result.
@@ -35,8 +36,7 @@ function syncedDrafts(previous: Snapshot, snapshot: Snapshot, drafts: Record<str
     if (
       draft &&
       before?.revision === draft.revision &&
-      before.title === card.title &&
-      before.body === card.body &&
+      !cardChanged(before, card) &&
       before.deleted === card.deleted
     ) {
       result[card.id] = { ...draft, revision: card.revision };

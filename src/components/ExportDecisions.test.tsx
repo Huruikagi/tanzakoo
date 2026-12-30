@@ -21,6 +21,7 @@ const card: Card = {
   revision: 2,
   position: 1,
   source: "user",
+  questions: [],
   deleted: false,
   createdAt: 1,
   updatedAt: 1,

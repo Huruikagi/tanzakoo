@@ -1,0 +1,135 @@
+.card-questions {
+  scroll-margin-top: 1em;
+  margin-block: 1.1em;
+  color: #34412f;
+  overflow-wrap: anywhere;
+}
+.question-heading,
+.question-actions,
+.question-history,
+.card-questions button {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.question-heading {
+  flex-wrap: wrap;
+  color: #90571c;
+}
+.question-heading h3 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+.question-heading > span {
+  font-variant-numeric: tabular-nums;
+}
+.question-heading > button,
+.question-history button {
+  margin-left: auto;
+}
+.card-questions button {
+  flex: none;
+}
+.question-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 0.4em;
+}
+.question-item {
+  margin-top: 0.6em;
+  padding: 0.65em 0.8em;
+  border-radius: 8px;
+  background: #fbf6e9;
+  border: 1px solid #eee4ca;
+}
+.card-questions textarea.question-text {
+  text-align: left;
+  width: 100%;
+  background: transparent;
+  padding: 0;
+  white-space: pre-wrap;
+  display: block;
+  font-weight: 500;
+  field-sizing: content;
+  min-height: 1.7em;
+  max-height: 14em;
+}
+.details-pane .card-questions textarea.question-text:not(:focus) {
+  border: 1px solid transparent;
+  padding: 3px;
+  background: transparent;
+}
+.details-pane .card-questions textarea.question-text:focus {
+  padding: 3px;
+}
+.card-questions details {
+  margin-top: 0.8em;
+  color: #616f59;
+}
+.card-questions summary {
+  cursor: pointer;
+}
+.question-history {
+  margin-top: 0.45em;
+}
+.question-history span {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.card-questions dialog {
+  margin: auto;
+  width: min(26rem, 92vw);
+  border: 1px solid #e1e6d8;
+  border-radius: 12px;
+  background: #fffefa;
+  padding: 1.3em;
+  color: inherit;
+  box-sizing: border-box;
+}
+.card-questions dialog::backdrop {
+  background: #1e261f55;
+}
+.card-questions dialog label {
+  display: block;
+  margin: 1em 0;
+}
+.card-questions dialog textarea {
+  margin-top: 0.4em;
+}
+.details-pane .card-questions {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.details-pane .card-questions button {
+  background: #fffefa;
+  border: 1px solid #dedfce;
+  padding: 4px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.details-pane .question-item button {
+  padding-inline: 5px;
+  gap: 3px;
+}
+.details-pane .question-item .question-actions {
+  gap: 4px;
+}
+.details-pane .card-questions button:enabled:hover {
+  background: #eef2e6;
+}
+.details-pane .card-questions button:disabled {
+  opacity: 0.5;
+}
+.details-pane .card-questions textarea {
+  width: 100%;
+  display: block;
+  background: white;
+  border: 1px solid #d2dcca;
+  border-radius: 6px;
+  padding: 6px;
+  resize: vertical;
+}
+.card-questions output {
+  color: #934c14;
+}

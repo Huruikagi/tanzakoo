@@ -92,6 +92,7 @@ mod tests {
             id: id.into(),
             title: title.into(),
             body: String::new(),
+            questions: vec![],
             status: CardStatus::Decided,
             revision: 1,
             position: 1.0,

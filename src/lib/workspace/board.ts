@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { WorkspaceSlice } from "./types";
 import type { Card } from "@/bindings/Card";
 import { proposalBlockReason } from "../proposals";
+import { cardChanged } from "../card-questions";
 import { serialized, snapshotUpdate } from "./snapshot";
 import { launchKey } from "./connections";
 import { externalAgent } from "../external-agents";
@@ -33,7 +34,7 @@ export const createBoardSlice: WorkspaceSlice<
         const card = state.snapshot.cards.find((c) => c.id === id);
         if (!card || card.deleted === archived) return;
         const draft = state.drafts[id];
-        if (archived && draft && (draft.title !== card.title || draft.body !== card.body)) {
+        if (archived && draft && cardChanged(draft, card)) {
           set({
             error: t("未保存の編集があります。保存するか取り消してからアーカイブしてください。"),
           });

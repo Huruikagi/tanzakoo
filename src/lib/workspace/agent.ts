@@ -72,7 +72,11 @@ export const createAgentSlice: WorkspaceSlice<
     get().setChatOpen(true);
     return get().send(t(BROADEN_TOPICS_PROMPT), get().newChatAgent, { useReferences: false });
   },
-  send: async (text, agent, { useReferences = true, questionAnswers } = {}) => {
+  send: async (
+    text,
+    agent,
+    { cardReference, useReferences = !cardReference, questionAnswers } = {},
+  ) => {
     if (get().busy || get().switching || !text.trim()) return false;
     const activeAgent =
       get().snapshot.conversations.find((c) => c.id === get().conversation)?.agent ?? agent;
@@ -109,7 +113,7 @@ export const createAgentSlice: WorkspaceSlice<
       chatError: null,
     });
     const pendingReferences = [...get().references];
-    const references = useReferences ? pendingReferences : [];
+    const references = cardReference ? [cardReference] : useReferences ? pendingReferences : [];
     const id = get().conversation ?? (await get().newConversation(agent));
     if (!id) {
       set({ busy: null });

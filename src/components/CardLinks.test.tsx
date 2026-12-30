@@ -19,6 +19,7 @@ const target: Card = {
   revision: 1,
   position: 1,
   source: "user",
+  questions: [],
   deleted: false,
   createdAt: 1,
   updatedAt: 1,
@@ -26,7 +27,7 @@ const target: Card = {
 beforeEach(() => {
   useWorkspace.setState({
     selected: "source",
-    drafts: { source: { title: "通知", body: "編集中", revision: 1 } },
+    drafts: { source: { title: "通知", body: "編集中", questions: [], revision: 1 } },
     references: [],
     snapshot: { ...emptySnapshot, cards: [target] },
   });
@@ -68,6 +69,8 @@ it("derives backlinks only from saved bodies and updates after links are removed
           cardId: "code",
           baseRevision: 1,
           beforeTitle: "",
+          beforeQuestions: [],
+          questions: [],
           beforeBody: "",
           title: "案",
           body: source.body,

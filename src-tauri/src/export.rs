@@ -121,6 +121,16 @@ impl MarkdownExport {
         for card in &cards {
             let filename = filenames[card.id.as_str()].clone();
             let body = card_links::rewrite(&card.body, &snapshot.cards, &filenames, true, language);
+            let mut remaining = String::new();
+            for q in card.questions.iter().filter(|q| !q.resolved) {
+                if remaining.is_empty() {
+                    remaining.push_str(language.choose(
+                        "\n## 未決事項（決定には含まれません）\n\n",
+                        "\n## Open questions (undecided)\n\n",
+                    ));
+                }
+                remaining.push_str(&format!("- {}\n", markdown_text(&q.text)));
+            }
             index.push_str(&format!(
                 "- [{}]({})\n",
                 markdown_text(&card.title),
@@ -137,7 +147,7 @@ impl MarkdownExport {
                 filename,
                 header
                     + &format!(
-                        "# {}\n\n{}\n",
+                        "# {}\n\n{}\n{remaining}",
                         markdown_text(&card.title),
                         if card.body.is_empty() {
                             language.choose("（本文は未記入です。）", "(No content.)")

@@ -10,6 +10,52 @@ struct Fixture {
 static NEXT_FIXTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[tokio::test]
+async fn card_questions_require_approval_and_preserve_unrelated_questions() {
+    let f = Fixture::new();
+    let mut mcp = Mcp::start(&f.store, None).await;
+    let call = |number, name, arguments| json!({"jsonrpc":"2.0", "id":number, "method":"tools/call", "params":{"name":name,"arguments":arguments}});
+    let created = mcp
+        .request(call(
+            2,
+            "create_candidate",
+            json!({
+                "title":"通知", "body":"朝", "questions":["時間", "休日"]
+            }),
+        ))
+        .await;
+    assert_eq!(created["result"]["isError"], false, "{created}");
+    let card = f.store.snapshot().unwrap().cards.remove(0);
+    let propose = |number, key: &str| {
+        call(
+            number,
+            "propose_card_change",
+            json!({
+                "card_id":card.id, "base_revision":1, "title":"通知", "body":"朝9時", "reason":"時間の合意",
+                "questions":{"add":["音"], "resolve":[key]}
+            }),
+        )
+    };
+    let invalid = mcp.request(propose(3, "missing")).await;
+    assert_eq!(invalid["result"]["isError"], true);
+    for n in 4..=5 {
+        let result = mcp.request(propose(n, &card.questions[0].id)).await;
+        assert_eq!(result["result"]["isError"], false, "{result}");
+    }
+    let pending = f.store.snapshot().unwrap();
+    assert_eq!(pending.cards[0].questions, card.questions);
+    assert_eq!(pending.proposals.len(), 1);
+    assert_eq!(pending.proposals[0].before_questions, card.questions);
+    f.store.resolve(&pending.proposals[0].id, true).unwrap();
+    let saved = f.store.snapshot().unwrap().cards.remove(0);
+    assert_eq!(saved.body, "朝9時");
+    assert!(saved.questions[0].resolved);
+    assert_eq!(saved.questions[1], card.questions[1]);
+    assert_eq!(saved.questions[2].text, "音");
+    assert!(!saved.questions[2].resolved);
+    mcp.stop().await;
+}
+
+#[tokio::test]
 async fn mcp_reference_tools_are_scoped_live_read_only_and_revocable() {
     let f = Fixture::new();
     std::fs::create_dir(f.dir.join("source")).unwrap();

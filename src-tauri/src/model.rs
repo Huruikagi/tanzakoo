@@ -27,6 +27,8 @@ pub struct Card {
     pub id: String,
     pub title: String,
     pub body: String,
+    #[serde(default)]
+    pub questions: Vec<CardQuestion>,
     pub status: CardStatus,
     pub revision: u32,
     pub position: f64,
@@ -45,11 +47,33 @@ pub struct Proposal {
     pub base_revision: u32,
     pub before_title: String,
     pub before_body: String,
+    #[serde(default)]
+    pub before_questions: Vec<CardQuestion>,
+    #[serde(default)]
+    pub questions: Vec<CardQuestion>,
     pub title: String,
     pub body: String,
     pub reason: String,
     pub state: String,
     pub created_at: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[ts(export, export_to = "../../src/bindings/")]
+pub struct CardQuestion {
+    pub id: String,
+    pub text: String,
+    pub resolved: bool,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct QuestionChanges {
+    /// New open questions, as plain text.
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// IDs of saved open questions whose conclusions are included in the new body.
+    #[serde(default)]
+    pub resolve: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

@@ -9,6 +9,24 @@ impl Store {
         body: String,
         reason: String,
     ) -> Result<Proposal> {
+        self.propose_with_questions(
+            card_id,
+            revision,
+            title,
+            body,
+            reason,
+            QuestionChanges::default(),
+        )
+    }
+    pub fn propose_with_questions(
+        &self,
+        card_id: &str,
+        revision: u32,
+        title: String,
+        body: String,
+        reason: String,
+        changes: QuestionChanges,
+    ) -> Result<Proposal> {
         check_text(&title, &body)?;
         if reason.trim().is_empty() || reason.len() > 10_000 {
             return Err(invalid("変更理由を1〜10000バイトで指定してください。"));
@@ -21,6 +39,10 @@ impl Store {
                 "対象カードが削除または更新されています。ボードを読み直してください。",
             ));
         }
+        if !changes.resolve.is_empty() && body.trim().is_empty() {
+            return Err(invalid("未決事項の結論を本文に含めてください。"));
+        }
+        let questions = cards::changed_questions(&tx, card.questions.clone(), changes)?;
         let proposals: Vec<Proposal> = list(&tx, "proposal")?;
         if let Some(p) = proposals.iter().find(|p| {
             p.state == "pending"
@@ -28,6 +50,9 @@ impl Store {
                 && p.base_revision == revision
                 && p.title == title
                 && p.body == body
+                // Newly added questions get fresh IDs on tool retries.
+                && p.questions.iter().map(|q| (&q.text, q.resolved))
+                    .eq(questions.iter().map(|q| (&q.text, q.resolved)))
                 && p.reason == reason
         }) {
             return Ok(p.clone());
@@ -45,6 +70,8 @@ impl Store {
             base_revision: revision,
             before_title: card.title,
             before_body: card.body,
+            before_questions: card.questions,
+            questions,
             title,
             body,
             reason,
@@ -97,6 +124,7 @@ fn resolve_proposal(tx: &rusqlite::Transaction<'_>, id: &str, apply: bool) -> Re
         }
         card.title = p.title.clone();
         card.body = p.body.clone();
+        card.questions = p.questions.clone();
         card.revision += 1;
         card.updated_at = now();
         put(tx, "card", &card.id, &card)?;

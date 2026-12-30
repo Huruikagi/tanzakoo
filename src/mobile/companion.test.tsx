@@ -57,6 +57,58 @@ it("retains unsent text after a rejected request without replaying it", async ()
   });
 });
 
+it("sends the selected open question while keeping the chat draft", async () => {
+  const user = userEvent.setup();
+  const change = vi.fn().mockResolvedValue(initial);
+  const clearDiscussion = vi.fn();
+  const reference = { cardId: "a", title: "通知", revision: 2, quote: "何時に送るか" };
+  const view: View = {
+    ...initial,
+    cards: [
+      {
+        id: "a",
+        title: reference.title,
+        revision: 2,
+        body: "朝",
+        status: "decided",
+        position: 1,
+        source: "user",
+        deleted: false,
+        createdAt: 1,
+        updatedAt: 2,
+        questions: [{ id: "q", text: reference.quote, resolved: false }],
+      },
+    ],
+  };
+  render(
+    <Chat
+      view={view}
+      change={change}
+      live={null}
+      busy={false}
+      writing={false}
+      offline=""
+      error=""
+      refresh={vi.fn()}
+      dismiss={vi.fn()}
+      discussion={reference}
+      clearDiscussion={clearDiscussion}
+    />,
+  );
+  const input = screen.getByRole("textbox", { name: "メッセージ" });
+  await user.type(input, "別の話");
+  await user.click(screen.getByRole("button", { name: "AIと話し合う" }));
+  expect(change).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      type: "send",
+      references: [reference],
+      text: expect.stringContaining(reference.quote),
+    }),
+  );
+  expect(input).toHaveValue("別の話");
+  expect(clearDiscussion).toHaveBeenCalledOnce();
+});
+
 it("submits the entire batch, without sending the separate chat draft", async () => {
   const user = userEvent.setup();
   const mutate = vi.fn(() => Response.json(null));
@@ -101,7 +153,7 @@ it("submits the entire batch, without sending the separate chat draft", async ()
   expect(input).toHaveValue("下書き");
 });
 
-it("keeps a conflicted card draft and sends the original revision", async () => {
+it("keeps a conflicted card and its open question draft at the original revision", async () => {
   const user = userEvent.setup();
   const card = {
     id: "a",
@@ -111,6 +163,7 @@ it("keeps a conflicted card draft and sends the original revision", async () => 
     status: "idea" as const,
     source: "user",
     position: 1,
+    questions: [],
     deleted: false,
     createdAt: 1,
     updatedAt: 1,
@@ -120,12 +173,22 @@ it("keeps a conflicted card draft and sends the original revision", async () => 
   render(<Harness cards />);
   await user.click(await screen.findByText("元の案"));
   await user.type(screen.getByLabelText("本文"), "草案");
+  await user.click(screen.getByRole("button", { name: "未決事項を追加" }));
+  await user.type(screen.getByLabelText("未決事項 1"), "どこで使うか");
   await user.click(screen.getByRole("button", { name: "保存" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("更新されています");
   expect(screen.getByLabelText("本文")).toHaveValue("草案");
+  expect(screen.getByLabelText("未決事項 1")).toHaveValue("どこで使うか");
   expect(mutate).toHaveBeenCalledWith({
     type: "board",
     projectId: "proj",
-    action: { type: "updateCard", card: { ...card, body: "草案" } },
+    action: {
+      type: "updateCard",
+      card: {
+        ...card,
+        body: "草案",
+        questions: [{ id: expect.any(String), text: "どこで使うか", resolved: false }],
+      },
+    },
   });
 });

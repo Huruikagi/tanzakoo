@@ -5,20 +5,28 @@ import { createRoot } from "react-dom/client";
 import { Check, Folder, Layers, MessageCircle, RefreshCw, X } from "lucide-react";
 import { useCompanion, type Controls } from "./use-companion";
 import { Cards } from "./Cards";
+import type { CardReference } from "../bindings/CardReference";
 import { Chat } from "./Chat";
 import "./style.css";
 
 function Workspace(props: Controls) {
   const { view, writing, busy, change } = props;
   const [tab, setTab] = useState("chat");
+  const [discussion, setDiscussion] = useState<CardReference>();
   const pending = view.proposals.length + view.memoryProposals.length;
   return (
     <>
       <div className="page" hidden={tab !== "chat"}>
-        <Chat {...props} />
+        <Chat {...props} discussion={discussion} clearDiscussion={() => setDiscussion(undefined)} />
       </div>
       <div className="page" hidden={tab !== "cards"}>
-        <Cards {...props} />
+        <Cards
+          {...props}
+          discuss={(reference) => {
+            setDiscussion(reference);
+            setTab("chat");
+          }}
+        />
       </div>
       {tab === "projects" && (
         <main>

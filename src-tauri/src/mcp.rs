@@ -11,6 +11,9 @@ use serde::Deserialize;
 pub struct NewCard {
     pub title: String,
     pub body: String,
+    /// Concrete open questions to revisit, separate from the body.
+    #[serde(default)]
+    pub questions: Vec<String>,
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct EditProposal {
@@ -19,6 +22,9 @@ pub struct EditProposal {
     pub title: String,
     pub body: String,
     pub reason: String,
+    /// All additions and resolutions relative to the saved card, including pending edits to keep.
+    #[serde(default)]
+    pub questions: crate::model::QuestionChanges,
 }
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MemoryChange {
@@ -120,7 +126,10 @@ impl BoardTools {
         description = "Create one candidate discussion card. This is automatically saved to the idea pile, not an agreed requirement. Reuse existing topics; do not create duplicates."
     )]
     fn create_candidate(&self, Parameters(p): Parameters<NewCard>) -> CallToolResult {
-        response(self.store.create_card(p.title, p.body, &self.source))
+        response(
+            self.store
+                .create_with_questions(p.title, p.body, &self.source, p.questions),
+        )
     }
     #[tool(
         description = "Show one question with 2-4 distinct clickable options in the chat. Each option has a short label and description. Use for preferences or clarification, never for approving card/memory changes or privileged actions. Free-text replies remain available. The UI saves the question; this tool does NOT return the user's answer. After success, end your turn and wait for their next message. Do not repeat the question/options in prose or assume an answer."
@@ -172,10 +181,14 @@ impl BoardTools {
         description = "Propose a complete new title/body for an existing card at its current revision. Read get_board first, including the card's pending proposal. Each card has at most one pending proposal: this replaces the previous one. Preserve still-relevant changes from that proposal in the complete replacement; do not send only the latest incremental edit. It stays pending until the USER applies it in the UI. This tool never applies the change. Explain the reason."
     )]
     fn propose_card_change(&self, Parameters(p): Parameters<EditProposal>) -> CallToolResult {
-        response(
-            self.store
-                .propose(&p.card_id, p.base_revision, p.title, p.body, p.reason),
-        )
+        response(self.store.propose_with_questions(
+            &p.card_id,
+            p.base_revision,
+            p.title,
+            p.body,
+            p.reason,
+            p.questions,
+        ))
     }
     #[tool(
         description = "Propose a complete replacement Markdown project memory at its current revision. Remains pending until USER approval in the UI. Never applies changes. Preserve relevant existing memory; explain the reason."

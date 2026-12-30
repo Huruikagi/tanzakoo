@@ -3,6 +3,16 @@ import { useState } from "react";
 import { Check, ChevronRight, Plus } from "lucide-react";
 import type { Card } from "../bindings/Card";
 import type { Controls } from "./use-companion";
+import { CardQuestions } from "../components/CardQuestions";
+import {
+  invalidQuestions,
+  matchesCard,
+  openCount,
+  questionSummary,
+  cardChanged,
+  questionReference,
+} from "../lib/card-questions";
+import type { CardReference } from "../bindings/CardReference";
 
 function columns() {
   return {
@@ -13,11 +23,18 @@ function columns() {
   };
 }
 
-export function Cards({ view, change, writing }: Controls) {
+export function Cards({
+  view,
+  change,
+  writing,
+  discuss,
+}: Controls & { discuss?: (ref: CardReference) => void }) {
   const [edit, setEdit] = useState<Card | "new">();
   const [filter, setFilter] = useState("");
+  const [onlyOpen, setOnlyOpen] = useState(false);
   if (edit) {
     const card = edit === "new" ? null : edit;
+    const savedCard = card && view.cards.find((c) => c.id === card.id);
     return (
       <main>
         <h1>{card ? t("カードを編集") : t("カードを追加")}</h1>
@@ -37,6 +54,7 @@ export function Cards({ view, change, writing }: Controls) {
             });
             if (saved) {
               setFilter("");
+              setOnlyOpen(false);
               setEdit(undefined);
             }
           }}
@@ -45,7 +63,10 @@ export function Cards({ view, change, writing }: Controls) {
             {t("タイトル")}
             <input
               name="title"
-              defaultValue={card?.title}
+              value={card?.title}
+              onChange={(e) => {
+                if (card) setEdit({ ...card, title: e.target.value });
+              }}
               maxLength={200}
               required
               readOnly={writing}
@@ -54,7 +75,12 @@ export function Cards({ view, change, writing }: Controls) {
           {card && (
             <label>
               {t("置き場所")}
-              <select name="status" defaultValue={card.status} disabled={writing}>
+              <select
+                name="status"
+                value={card.status}
+                onChange={(e) => setEdit({ ...card, status: e.target.value as Card["status"] })}
+                disabled={writing}
+              >
                 {Object.entries(columns()).map(([value, name]) => (
                   <option key={value} value={value}>
                     {name}
@@ -65,13 +91,53 @@ export function Cards({ view, change, writing }: Controls) {
           )}
           <label>
             {t("本文")}
-            <textarea name="body" rows={9} defaultValue={card?.body} readOnly={writing} />
+            <textarea
+              name="body"
+              rows={9}
+              value={card?.body}
+              onChange={(e) => {
+                if (card) setEdit({ ...card, body: e.target.value });
+              }}
+              readOnly={writing}
+            />
           </label>
+          {card && (
+            <CardQuestions
+              questions={card.questions}
+              body={card.body}
+              canDiscuss={
+                !!savedCard &&
+                savedCard.revision === card.revision &&
+                savedCard.status === card.status &&
+                !cardChanged(savedCard, card)
+              }
+              onDiscuss={
+                discuss &&
+                ((q) => {
+                  discuss(questionReference(card, q));
+                  setEdit(undefined);
+                })
+              }
+              disabled={writing}
+              onChange={(questions, conclusion) =>
+                setEdit({
+                  ...card,
+                  questions,
+                  body: conclusion
+                    ? [card.body, conclusion].filter(Boolean).join("\n\n")
+                    : card.body,
+                })
+              }
+            />
+          )}
           <div className="toolbar">
             <button type="button" disabled={writing} onClick={() => setEdit(undefined)}>
               {t("キャンセル")}
             </button>
-            <button className="primary" disabled={writing}>
+            <button
+              className="primary"
+              disabled={writing || (!!card && invalidQuestions(card.questions))}
+            >
               <Check size={18} />
               {t("保存")}
             </button>
@@ -84,8 +150,8 @@ export function Cards({ view, change, writing }: Controls) {
     ...view.proposals.map((p) => ({
       ...p,
       type: "resolveProposal" as const,
-      before: p.beforeTitle + "\n" + p.beforeBody,
-      after: p.title + "\n" + p.body,
+      before: [p.beforeTitle, p.beforeBody, questionSummary(p.beforeQuestions)].join("\n"),
+      after: [p.title, p.body, questionSummary(p.questions)].join("\n"),
     })),
     ...view.memoryProposals.map((p) => ({
       ...p,
@@ -95,9 +161,7 @@ export function Cards({ view, change, writing }: Controls) {
       after: p.memory,
     })),
   ];
-  const filtered = view.cards.filter((c) =>
-    (c.title + " " + c.body).toLowerCase().includes(filter.trim().toLowerCase()),
-  );
+  const filtered = view.cards.filter((c) => matchesCard(c, filter, onlyOpen));
   return (
     <main>
       <div className="toolbar">
@@ -139,13 +203,21 @@ export function Cards({ view, change, writing }: Controls) {
       <input
         type="search"
         aria-label={t("カードを検索")}
-        placeholder={t("タイトル・本文を検索")}
+        placeholder={t("カードを探す")}
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
+      <button
+        type="button"
+        className={onlyOpen ? "primary" : ""}
+        aria-pressed={onlyOpen}
+        onClick={() => setOnlyOpen(!onlyOpen)}
+      >
+        {t("未決事項あり")}
+      </button>
       {!filtered.length && (
         <p className="hint">
-          {filter
+          {filter || onlyOpen
             ? t("一致するカードがありません。")
             : t("「追加」から最初のアイデアを残しましょう。")}
         </p>
@@ -164,6 +236,9 @@ export function Cards({ view, change, writing }: Controls) {
                 <button className="row" key={c.id} onClick={() => setEdit(c)}>
                   <span>
                     {c.title}
+                    {openCount(c) > 0 && (
+                      <small>{t("未決 {{value0}}件", { value0: openCount(c) })}</small>
+                    )}
                     {c.body && (
                       <small>
                         {c.body.slice(0, 65)}

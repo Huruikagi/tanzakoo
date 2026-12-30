@@ -64,6 +64,7 @@ it("switches language through Settings, updates open views, and leaves saved car
     position: 0,
     revision: 1,
     source: "user",
+    questions: [],
     deleted: false,
     createdAt: 1,
     updatedAt: 1,

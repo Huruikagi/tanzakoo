@@ -34,6 +34,7 @@ const card: Card = {
   position: 1,
   revision: 1,
   source: "user",
+  questions: [],
   deleted: false,
   createdAt: 1,
   updatedAt: 1,
@@ -68,6 +69,35 @@ it("offers broadening in the idea column, opens consent guidance, and disables i
   expect(button).toBeDisabled();
   act(() => useWorkspace.setState({ busy: null, switching: true }));
   expect(button).toBeDisabled();
+});
+
+it("counts open questions independently of the column and combines search with the filter", async () => {
+  const user = userEvent.setup();
+  const open = { id: "q", text: "休日にも送るか", resolved: false };
+  const resolved = { id: "r", text: "通知時間", resolved: true };
+  useWorkspace.setState({
+    snapshot: {
+      ...initial,
+      cards: [
+        { ...card, questions: [resolved] },
+        { ...card, id: "d", title: "通知", status: "decided", questions: [open, resolved] },
+        { ...card, id: "hidden", deleted: true, questions: [open] },
+      ],
+    },
+  });
+  render(<Board />);
+  expect(screen.getAllByText("未決 1件")).toHaveLength(1);
+  const filter = screen.getByRole("button", { name: "未決事項あり" });
+  await user.click(filter);
+  expect(screen.queryByText(card.title)).not.toBeInTheDocument();
+  const search = screen.getByRole("textbox", { name: "カードを検索" });
+  await user.type(search, "休日");
+  expect(screen.getByText("通知")).toBeVisible();
+  await user.clear(search);
+  await user.type(search, "通知時間");
+  expect(screen.getByText("一致するカードがありません。")).toBeVisible();
+  await user.click(filter);
+  expect(screen.getByText(card.title)).toBeVisible();
 });
 
 function drop(canceled = false, target: string | null = "explore") {
@@ -214,7 +244,7 @@ it("archives by dragging and restores from the footer list", async () => {
 
 it("preserves unsaved edits and refuses an archive drop", async () => {
   useWorkspace.setState({
-    drafts: { [card.id]: { title: card.title, body: "編集中", revision: 1 } },
+    drafts: { [card.id]: { title: card.title, body: "編集中", questions: [], revision: 1 } },
   });
   render(<Board />);
   await act(async () => drop(false, ARCHIVE_TARGET));

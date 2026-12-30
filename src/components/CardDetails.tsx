@@ -2,7 +2,15 @@ import { t, currentLocale } from "@/lib/i18n";
 import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { FileText, MessageSquarePlus, Save, Archive, RotateCcw, Quote } from "lucide-react";
+import {
+  CircleHelp,
+  FileText,
+  MessageSquarePlus,
+  Save,
+  Archive,
+  RotateCcw,
+  Quote,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,6 +28,15 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { ProposalCard, Proposals } from "./Proposals";
 import { editDraft } from "@/lib/draft";
 import { CardBacklinks } from "./CardBacklinks";
+import { CardQuestions } from "./CardQuestions";
+import {
+  cardChanged,
+  invalidQuestions,
+  questionSummary,
+  openCount,
+  questionReference,
+  discussionPrompt,
+} from "@/lib/card-questions";
 
 export function CardDetails() {
   useTranslation();
@@ -62,13 +79,17 @@ function Details({ card }: { card: Card }) {
   const [tab, setTab] = useState("edit");
   const scrollRef = useRef<HTMLDivElement>(null);
   const proposalsRef = useRef<HTMLElement>(null);
+  const questionsRef = useRef<HTMLElement>(null);
   const proposalNavigation = useWorkspace((s) => s.proposalNavigation);
   const archivePending = useWorkspace((s) => s.archivePending);
+  const canDiscuss = useWorkspace((s) => !s.busy && !s.switching);
   const { value, dirty, stale, update, reset } = editDraft(
-    { title: card.title, body: card.body, revision: card.revision },
+    { title: card.title, body: card.body, questions: card.questions, revision: card.revision },
     drafts[card.id],
     (next) => draft(card.id, next),
+    cardChanged,
   );
+  const remaining = openCount(value);
   const proposals = snapshot.proposals.filter((p) => p.cardId === card.id && p.state === "pending");
   useLayoutEffect(() => {
     if (
@@ -146,6 +167,19 @@ function Details({ card }: { card: Card }) {
               ))}
             </SelectContent>
           </Select>
+          {remaining > 0 && (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                questionsRef.current?.focus({ preventScroll: true });
+                questionsRef.current?.scrollIntoView({ block: "start" });
+              }}
+            >
+              <CircleHelp />
+              {t("未決 {{value0}}件", { value0: remaining })}
+            </Button>
+          )}
         </div>
         <label className="field-label" htmlFor="card-title">
           {t("タイトル")}
@@ -184,6 +218,28 @@ function Details({ card }: { card: Card }) {
             </div>
           </TabsContent>
         </Tabs>
+        <CardQuestions
+          ref={questionsRef}
+          questions={value.questions}
+          body={value.body}
+          readOnly={card.deleted}
+          disabled={saving}
+          onChange={(questions, conclusion) =>
+            update({
+              questions,
+              ...(conclusion && { body: [value.body, conclusion].filter(Boolean).join("\n\n") }),
+            })
+          }
+          canDiscuss={canDiscuss && !dirty}
+          onDiscuss={(q) => {
+            const workspace = useWorkspace.getState();
+            workspace.setChatOpen(true);
+            const cardReference = questionReference(card, q);
+            void workspace.send(discussionPrompt(cardReference), workspace.newChatAgent, {
+              cardReference,
+            });
+          }}
+        />
         {stale && (
           <p className="inline-error">
             {t(
@@ -206,7 +262,14 @@ function Details({ card }: { card: Card }) {
           </Button>
           <Button
             size="sm"
-            disabled={!dirty || stale || saving || !value.title.trim() || card.deleted}
+            disabled={
+              !dirty ||
+              stale ||
+              saving ||
+              !value.title.trim() ||
+              card.deleted ||
+              invalidQuestions(value.questions)
+            }
             onClick={() => void save()}
           >
             <Save />
@@ -245,11 +308,23 @@ function Details({ card }: { card: Card }) {
               fields={[
                 { label: t("タイトル"), before: p.beforeTitle, after: p.title },
                 { label: t("本文"), before: p.beforeBody, after: p.body },
+                ...(p.questions.length || p.beforeQuestions.length
+                  ? [
+                      {
+                        label: t("未決事項"),
+                        before: questionSummary(p.beforeQuestions),
+                        after: questionSummary(p.questions),
+                      },
+                    ]
+                  : []),
               ]}
               after={
                 <>
                   <h4>{p.title}</h4>
                   <Markdown>{p.body}</Markdown>
+                  {p.questions.length > 0 && (
+                    <p className="whitespace-pre-wrap">{questionSummary(p.questions)}</p>
+                  )}
                 </>
               }
               outdated={

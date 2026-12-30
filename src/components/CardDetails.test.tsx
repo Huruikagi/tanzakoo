@@ -36,6 +36,7 @@ const card: Card = {
   revision: 1,
   position: 1,
   source: "codex",
+  questions: [],
   deleted: false,
   createdAt: 1,
   updatedAt: 1,
@@ -57,6 +58,8 @@ beforeEach(() => {
           cardId: card.id,
           baseRevision: 1,
           beforeTitle: "通知",
+          beforeQuestions: [],
+          questions: [],
           beforeBody: "毎朝",
           title: "通知",
           body: "毎夕",
@@ -98,6 +101,68 @@ it("navigates to proposals on each pending item click, but not on ordinary selec
   await user.type(screen.getByLabelText("タイトル"), "新しいタイトル");
   expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいタイトル");
   expect(Element.prototype.scrollTo).toHaveBeenCalledTimes(2);
+});
+it("edits questions in the card draft and saves the conclusion and history together", async () => {
+  const user = userEvent.setup();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  render(<CardDetails />);
+  await user.click(screen.getByRole("button", { name: "未決事項を追加" }));
+  const input = screen.getByLabelText("未決事項 1");
+  expect(input).toHaveFocus();
+  const save = screen.getByRole("button", { name: "保存" });
+  expect(save).toBeDisabled();
+  await user.type(input, "休日も送るか");
+  expect(screen.getByRole("button", { name: "適用する" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "AIと話し合う" })).toBeDisabled();
+  const question = useWorkspace.getState().drafts.a.questions[0];
+  await user.click(screen.getByRole("button", { name: "解決" }));
+  await user.type(screen.getByLabelText(/本文に追記/), "休日は送らない。");
+  await user.click(screen.getByRole("button", { name: "解決済みにする" }));
+  expect(screen.getByText("解決済み 1件")).toBeVisible();
+  expect(api.action).not.toHaveBeenCalled();
+  const saved = {
+    ...card,
+    body: "毎朝\n\n休日は送らない。",
+    questions: [{ ...question, resolved: true }],
+  };
+  vi.mocked(api.action).mockResolvedValue({ ...emptySnapshot, cards: [{ ...saved, revision: 2 }] });
+  await user.click(save);
+  expect(api.action).toHaveBeenCalledWith({ type: "updateCard", card: saved }, "a");
+  await user.click(screen.getByText("解決済み 1件"));
+  await user.click(screen.getByRole("button", { name: "未決に戻す" }));
+  expect(screen.getByLabelText("未決事項 1")).toHaveValue("休日も送るか");
+  expect(screen.getByLabelText("カード本文")).toHaveValue(saved.body);
+  await user.click(screen.getByRole("button", { name: "取り消す" }));
+  expect(screen.queryByLabelText("未決事項 1")).toBeNull();
+});
+
+it("shows question proposals separately from the saved questions and starts a focused chat", async () => {
+  const user = userEvent.setup();
+  const snapshot = useWorkspace.getState().snapshot;
+  const q = { id: "q", text: "休日も送るか", resolved: false };
+  const send = vi.spyOn(useWorkspace.getState(), "send").mockResolvedValue(true);
+  useWorkspace.setState({
+    snapshot: {
+      ...snapshot,
+      cards: [{ ...card, questions: [q] }],
+      proposals: [
+        { ...snapshot.proposals[0], beforeQuestions: [q], questions: [{ ...q, resolved: true }] },
+      ],
+    },
+  });
+  render(<CardDetails />);
+  expect(screen.getByLabelText("未決事項の差分")).toHaveTextContent("解決済み");
+  await user.click(screen.getByRole("button", { name: "AIと話し合う" }));
+  expect(send).toHaveBeenCalledWith(expect.stringContaining(q.text), "codex", {
+    cardReference: { cardId: card.id, title: card.title, revision: 1, quote: q.text },
+  });
+  expect(useWorkspace.getState().chatOpen).toBe(true);
+  send.mockRestore();
 });
 it("shows a proposal separately and only applies after clicking Apply", async () => {
   const user = userEvent.setup();
