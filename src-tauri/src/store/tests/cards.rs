@@ -36,6 +36,7 @@ fn questions_are_revisioned_card_content_and_exported_separately() {
             "朝".into(),
             "user",
             vec!["何時".into(), "休日も送るか".into()],
+            false,
         )
         .unwrap();
     assert!(
@@ -44,7 +45,8 @@ fn questions_are_revisioned_card_content_and_exported_separately() {
                 card.title.clone(),
                 card.body.clone(),
                 "codex",
-                vec!["新しい問い".into()]
+                vec!["新しい問い".into()],
+                false,
             )
             .is_err()
     );
@@ -76,6 +78,43 @@ fn questions_are_revisioned_card_content_and_exported_separately() {
     assert!(!text.contains("何時"));
     saved.questions.push(saved.questions[0].clone());
     assert!(store.update_card(saved).is_err());
+}
+
+#[test]
+fn existing_topics_can_be_flagged_by_proposal_and_follow_title_edits() {
+    let f = Fixture::new();
+    let card = f
+        .store
+        .create_card("ゲスト利用を認めるか".into(), String::new(), "user")
+        .unwrap();
+    let p = f
+        .store
+        .propose_with_questions(
+            &card.id,
+            1,
+            card.title.clone(),
+            String::new(),
+            "未決".into(),
+            QuestionChanges {
+                open_topic: true,
+                add: vec![card.title.clone()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(p.before_questions.is_empty());
+    assert_eq!(p.questions.len(), 1);
+    assert!(f.store.snapshot().unwrap().cards[0].questions.is_empty());
+    f.store.resolve(&p.id, true).unwrap();
+    let mut saved = f.store.snapshot().unwrap().cards.remove(0);
+    saved.title = "ゲスト利用の可否".into();
+    let saved = f.store.update_card(saved).unwrap();
+    assert_eq!(saved.questions[0].text, saved.title);
+    assert_eq!(saved.questions[0].id, p.questions[0].id);
+    let old: CardQuestion =
+        serde_json::from_value(serde_json::json!({"id":"q","text":"旧データ","resolved":false}))
+            .unwrap();
+    assert!(!old.topic);
 }
 
 #[test]

@@ -247,7 +247,7 @@ describe("card references and drafts", () => {
   });
 });
 it("keeps question-only drafts stale when the saved questions change independently", async () => {
-  const question = { id: "q", text: "何時？", resolved: false };
+  const question = { id: "q", text: "何時？", topic: false, resolved: false };
   useWorkspace.getState().draft(card.id, { ...card, questions: [question] });
   await useWorkspace.getState().setArchived(card.id, true);
   expect(api.action).not.toHaveBeenCalled();

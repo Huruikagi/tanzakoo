@@ -10,6 +10,54 @@ struct Fixture {
 static NEXT_FIXTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[tokio::test]
+async fn the_topic_can_itself_be_an_open_question() {
+    let f = Fixture::new();
+    let mut mcp = Mcp::start(&f.store, None).await;
+    let call = |number, name, arguments| json!({"jsonrpc":"2.0", "id":number, "method":"tools/call", "params":{"name":name,"arguments":arguments}});
+    let missing = mcp
+        .request(call(
+            2,
+            "create_candidate",
+            json!({"title":"採用する認証方式","body":"候補は2つ"}),
+        ))
+        .await;
+    assert!(missing.get("error").is_some() || missing["result"]["isError"] == true);
+    assert!(f.store.snapshot().unwrap().cards.is_empty());
+    for n in 3..=4 {
+        let created = mcp
+            .request(call(
+                n,
+                "create_candidate",
+                json!({
+                    "title":"採用する認証方式","body":"候補は2つ","topic_open":true
+                }),
+            ))
+            .await;
+        assert_eq!(created["result"]["isError"], false, "{created}");
+    }
+    let snapshot = f.store.snapshot().unwrap();
+    assert_eq!(snapshot.cards.len(), 1);
+    let card = &snapshot.cards[0];
+    assert_eq!(card.questions.len(), 1);
+    let topic = &card.questions[0];
+    assert!(topic.topic && !topic.resolved);
+    assert_eq!(topic.text, card.title);
+    let proposed = mcp.request(call(5,"propose_card_change",json!({
+        "card_id":card.id, "base_revision":1, "title":"認証方式", "body":"Googleログインを採用", "reason":"合意",
+        "questions":{"resolve":[topic.id],"add":["ゲスト利用を認めるか"]}
+    }))).await;
+    assert_eq!(proposed["result"]["isError"], false, "{proposed}");
+    let pending = f.store.snapshot().unwrap();
+    assert_eq!(pending.cards[0].questions, card.questions);
+    f.store.resolve(&pending.proposals[0].id, true).unwrap();
+    let saved = f.store.snapshot().unwrap().cards.remove(0);
+    assert_eq!(saved.questions[0].text, card.title);
+    assert!(saved.questions[0].resolved);
+    assert!(!saved.questions[1].topic && !saved.questions[1].resolved);
+    mcp.stop().await;
+}
+
+#[tokio::test]
 async fn card_questions_require_approval_and_preserve_unrelated_questions() {
     let f = Fixture::new();
     let mut mcp = Mcp::start(&f.store, None).await;
@@ -19,7 +67,7 @@ async fn card_questions_require_approval_and_preserve_unrelated_questions() {
             2,
             "create_candidate",
             json!({
-                "title":"通知", "body":"朝", "questions":["時間", "休日"]
+                "title":"通知", "body":"朝", "topic_open":false, "questions":["時間", "休日"]
             }),
         ))
         .await;

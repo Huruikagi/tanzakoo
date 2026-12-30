@@ -102,6 +102,21 @@ it("navigates to proposals on each pending item click, but not on ordinary selec
   expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいタイトル");
   expect(Element.prototype.scrollTo).toHaveBeenCalledTimes(2);
 });
+it("marks the main topic without retyping it and follows title edits", async () => {
+  const user = userEvent.setup();
+  render(<CardDetails />);
+  await user.click(screen.getByRole("button", { name: "カード自体を未決にする" }));
+  expect(screen.getByText("カードの主題 · 通知")).toBeVisible();
+  expect(screen.queryByLabelText("未決事項 1")).toBeNull();
+  await user.type(screen.getByLabelText("タイトル"), "の可否");
+  expect(screen.getByText("カードの主題 · 通知の可否")).toBeVisible();
+  expect(useWorkspace.getState().drafts.a.questions).toEqual([
+    { id: expect.any(String), text: "通知の可否", topic: true, resolved: false },
+  ]);
+  await user.click(screen.getByRole("button", { name: "主題の未決マークを外す" }));
+  expect(screen.queryByText("未決 1件")).toBeNull();
+});
+
 it("edits questions in the card draft and saves the conclusion and history together", async () => {
   const user = userEvent.setup();
   HTMLDialogElement.prototype.showModal = function () {
@@ -144,7 +159,7 @@ it("edits questions in the card draft and saves the conclusion and history toget
 it("shows question proposals separately from the saved questions and starts a focused chat", async () => {
   const user = userEvent.setup();
   const snapshot = useWorkspace.getState().snapshot;
-  const q = { id: "q", text: "休日も送るか", resolved: false };
+  const q = { id: "q", text: "休日も送るか", topic: false, resolved: false };
   const send = vi.spyOn(useWorkspace.getState(), "send").mockResolvedValue(true);
   useWorkspace.setState({
     snapshot: {

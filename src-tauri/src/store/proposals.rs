@@ -42,7 +42,7 @@ impl Store {
         if !changes.resolve.is_empty() && body.trim().is_empty() {
             return Err(invalid("未決事項の結論を本文に含めてください。"));
         }
-        let questions = cards::changed_questions(&tx, card.questions.clone(), changes)?;
+        let questions = cards::changed_questions(&tx, &title, card.questions.clone(), changes)?;
         let proposals: Vec<Proposal> = list(&tx, "proposal")?;
         if let Some(p) = proposals.iter().find(|p| {
             p.state == "pending"
@@ -51,8 +51,8 @@ impl Store {
                 && p.title == title
                 && p.body == body
                 // Newly added questions get fresh IDs on tool retries.
-                && p.questions.iter().map(|q| (&q.text, q.resolved))
-                    .eq(questions.iter().map(|q| (&q.text, q.resolved)))
+                && p.questions.iter().map(|q| (&q.text, q.resolved, q.topic))
+                    .eq(questions.iter().map(|q| (&q.text, q.resolved, q.topic)))
                 && p.reason == reason
         }) {
             return Ok(p.clone());

@@ -73,8 +73,8 @@ it("offers broadening in the idea column, opens consent guidance, and disables i
 
 it("counts open questions independently of the column and combines search with the filter", async () => {
   const user = userEvent.setup();
-  const open = { id: "q", text: "休日にも送るか", resolved: false };
-  const resolved = { id: "r", text: "通知時間", resolved: true };
+  const open = { id: "q", text: "休日にも送るか", topic: false, resolved: false };
+  const resolved = { id: "r", text: "通知時間", topic: false, resolved: true };
   useWorkspace.setState({
     snapshot: {
       ...initial,
@@ -97,6 +97,42 @@ it("counts open questions independently of the column and combines search with t
   await user.type(search, "通知時間");
   expect(screen.getByText("一致するカードがありません。")).toBeVisible();
   await user.click(filter);
+  expect(screen.getByText(card.title)).toBeVisible();
+});
+
+it("suggests flagging a question title and lets the author override it", async () => {
+  const user = userEvent.setup();
+  render(<Board />);
+  await user.click(screen.getByRole("button", { name: "カード" }));
+  const input = screen.getByLabelText("新しいカードのタイトル");
+  const flag = screen.getByRole("checkbox", { name: "カード自体を未決にする" });
+  expect(flag).not.toBeChecked();
+  await user.type(input, "ゲスト利用を認める？");
+  expect(flag).toBeChecked();
+  await user.click(flag);
+  expect(flag).not.toBeChecked();
+  await user.click(flag);
+  vi.mocked(api.action).mockResolvedValue(initial);
+  await user.click(screen.getByRole("button", { name: "追加" }));
+  expect(api.action).toHaveBeenCalledWith(
+    { type: "createCard", title: "ゲスト利用を認める？", body: "", topicOpen: true },
+    initial.project.id,
+  );
+});
+
+it("includes topic-only cards in the open filter", async () => {
+  const user = userEvent.setup();
+  useWorkspace.setState({
+    snapshot: {
+      ...initial,
+      cards: [
+        { ...card, questions: [{ topic: true, id: "t", text: card.title, resolved: false }] },
+      ],
+    },
+  });
+  render(<Board />);
+  await user.click(screen.getByRole("button", { name: "未決事項あり" }));
+  expect(screen.getByText("未決 1件")).toBeVisible();
   expect(screen.getByText(card.title)).toBeVisible();
 });
 

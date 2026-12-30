@@ -159,6 +159,8 @@ mod tests {
                 "source-id",
                 "/product/README.md",
                 "read_reference_file",
+                "topic_open",
+                "questions.open_topic",
             ] {
                 assert!(input.contains(text), "missing {text}");
             }

@@ -20,9 +20,13 @@ pub(crate) async fn board_action(
                 revision,
             } => store.update_project(name, memory, revision),
             BoardAction::ResolveMemoryProposal { id, apply } => store.resolve_memory(&id, apply),
-            BoardAction::CreateCard { title, body } => {
-                store.create_card(title, body, "user").map(|_| ())
-            }
+            BoardAction::CreateCard {
+                title,
+                body,
+                topic_open,
+            } => store
+                .create_with_questions(title, body, "user", vec![], topic_open)
+                .map(|_| ()),
             BoardAction::UpdateCard { card } => store.update_card(card).map(|_| ()),
             BoardAction::ResolveProposal { id, apply } => store.resolve(&id, apply),
             BoardAction::ApplyProposals { ids } => store.apply_proposals(&ids),

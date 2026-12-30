@@ -11,7 +11,10 @@ use serde::Deserialize;
 pub struct NewCard {
     pub title: String,
     pub body: String,
-    /// Concrete open questions to revisit, separate from the body.
+    /// True if the card itself is a decision still to make, even when the title is a noun phrase.
+    /// False for a note or an idea without a specific decision. Do not repeat the topic in questions.
+    pub topic_open: bool,
+    /// Additional open questions distinct from the main decision.
     #[serde(default)]
     pub questions: Vec<String>,
 }
@@ -123,13 +126,16 @@ impl BoardTools {
         }))
     }
     #[tool(
-        description = "Create one candidate discussion card. This is automatically saved to the idea pile, not an agreed requirement. Reuse existing topics; do not create duplicates."
+        description = "Create one candidate discussion card. Set topic_open=true when the topic itself is undecided, even without subquestions. This is automatically saved to the idea pile, not an agreed requirement. Reuse existing topics; do not create duplicates."
     )]
     fn create_candidate(&self, Parameters(p): Parameters<NewCard>) -> CallToolResult {
-        response(
-            self.store
-                .create_with_questions(p.title, p.body, &self.source, p.questions),
-        )
+        response(self.store.create_with_questions(
+            p.title,
+            p.body,
+            &self.source,
+            p.questions,
+            p.topic_open,
+        ))
     }
     #[tool(
         description = "Show one question with 2-4 distinct clickable options in the chat. Each option has a short label and description. Use for preferences or clarification, never for approving card/memory changes or privileged actions. Free-text replies remain available. The UI saves the question; this tool does NOT return the user's answer. After success, end your turn and wait for their next message. Do not repeat the question/options in prose or assume an answer."

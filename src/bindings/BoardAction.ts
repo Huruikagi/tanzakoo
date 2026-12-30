@@ -4,7 +4,7 @@ import type { Card } from "./Card";
 import type { ChatSettings } from "./ChatSettings";
 import type { DiscussionResolution } from "./DiscussionResolution";
 
-export type BoardAction = { "type": "updateProject", name: string, memory: string, revision: number, } | { "type": "resolveMemoryProposal", id: string, apply: boolean, } | { "type": "createCard", title: string, body: string, } | { "type": "updateCard", card: Card, } | { "type": "resolveProposal", id: string, apply: boolean, } | { "type": "applyProposals", ids: Array<string>, } | { "type": "resolveDiscussion", id: string, action: DiscussionResolution, } | { "type": "newConversation", agent: string, } | { "type": "configureAgent", config: AgentConfig, } | { "type": "configureChat", 
+export type BoardAction = { "type": "updateProject", name: string, memory: string, revision: number, } | { "type": "resolveMemoryProposal", id: string, apply: boolean, } | { "type": "createCard", topicOpen: boolean, title: string, body: string, } | { "type": "updateCard", card: Card, } | { "type": "resolveProposal", id: string, apply: boolean, } | { "type": "applyProposals", ids: Array<string>, } | { "type": "resolveDiscussion", id: string, action: DiscussionResolution, } | { "type": "newConversation", agent: string, } | { "type": "configureAgent", config: AgentConfig, } | { "type": "configureChat",
 /**
  * `codex`, or an external CLI id.
  */

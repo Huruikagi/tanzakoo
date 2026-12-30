@@ -61,6 +61,9 @@ pub struct Proposal {
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct CardQuestion {
+    // The open question follows the card title until it is resolved.
+    #[serde(default)]
+    pub topic: bool,
     pub id: String,
     pub text: String,
     pub resolved: bool,
@@ -68,6 +71,9 @@ pub struct CardQuestion {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct QuestionChanges {
+    /// Mark the card's central decision itself open. Resolve it via its saved question ID.
+    #[serde(default)]
+    pub open_topic: bool,
     /// New open questions, as plain text.
     #[serde(default)]
     pub add: Vec<String>,
@@ -333,6 +339,8 @@ pub enum BoardAction {
         apply: bool,
     },
     CreateCard {
+        #[serde(default)]
+        topic_open: bool,
         title: String,
         body: String,
     },

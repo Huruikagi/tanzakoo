@@ -35,6 +35,7 @@ import {
   questionSummary,
   openCount,
   questionReference,
+  retitle,
   discussionPrompt,
 } from "@/lib/card-questions";
 
@@ -189,7 +190,7 @@ function Details({ card }: { card: Card }) {
           value={value.title}
           maxLength={200}
           disabled={card.deleted}
-          onChange={(e) => update({ title: e.target.value })}
+          onChange={(e) => update(retitle(value.questions, e.target.value))}
         />
         <Tabs value={tab} onValueChange={setTab}>
           <div className="editor-toolbar">
@@ -220,6 +221,7 @@ function Details({ card }: { card: Card }) {
         </Tabs>
         <CardQuestions
           ref={questionsRef}
+          title={value.title}
           questions={value.questions}
           body={value.body}
           readOnly={card.deleted}

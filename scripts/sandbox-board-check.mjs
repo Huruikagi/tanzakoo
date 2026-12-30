@@ -34,7 +34,7 @@ const server = createServer(async (request, response) => {
     let code;
     if (requests === 1) {
       code =
-        'text(await tools.mcp__tanzakoo__create_candidate({title:"Sandbox test",body:"Original"}));';
+        'text(await tools.mcp__tanzakoo__create_candidate({title:"Sandbox test",body:"Original",topic_open:false}));';
     } else if (requests === 2) {
       const db = new DatabaseSync(board, { readOnly: true });
       try {

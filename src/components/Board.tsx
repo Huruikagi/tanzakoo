@@ -6,6 +6,7 @@ import { DragDropProvider, DragOverlay, useDroppable, type DragEndEvent } from "
 import { useSortable } from "@dnd-kit/react/sortable";
 import { Check, CircleHelp, GripVertical, Plus, Search, Sparkles } from "lucide-react";
 import { matchesCard, openCount } from "@/lib/card-questions";
+import { NewTopicFlag } from "./CardQuestions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -193,8 +194,8 @@ export function Board() {
       void act({ type: "updateCard", card: next }).finally(() => setPendingMove(null));
     }
   }
-  async function create() {
-    const result = await act({ type: "createCard", title, body: "" });
+  async function create(topicOpen: boolean) {
+    const result = await act({ type: "createCard", title, body: "", topicOpen });
     if (result) {
       const created = result.cards.find((c) => c.title === title.trim() && !c.deleted && !c.body);
       if (created) useWorkspace.getState().select(created.id);
@@ -241,7 +242,7 @@ export function Board() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void create();
+                void create(new FormData(e.currentTarget).has("topicOpen"));
               }}
             >
               <Input
@@ -251,6 +252,7 @@ export function Board() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
+              <NewTopicFlag title={title} />
               <div className="dialog-actions">
                 <Button type="submit" disabled={!title.trim()}>
                   {t("追加")}

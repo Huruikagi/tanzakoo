@@ -1,5 +1,10 @@
 {
   "未決事項": "Open questions",
+  "カード自体を未決にする": "Mark the topic as open",
+  "カードの主題": "Main topic",
+  "主題の未決マークを外す": "Unmark the open topic",
+  "カードの主題は未決事項に一度だけ登録できます。": "The main topic can only be open once.",
+  "「{{title}}」について、まだ決まっていない点を話し合いたいです。": "Let’s discuss what remains undecided about “{{title}}”.",
   "同じカードがあります。未決事項の追加は既存カードへの変更として提案してください。": "This card already exists. Propose adding questions to the existing card.",
   "未決": "Open",
   "未決 {{value0}}件": "Open · {{value0}}",

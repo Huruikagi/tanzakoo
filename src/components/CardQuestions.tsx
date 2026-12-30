@@ -5,7 +5,24 @@ import { t } from "@/lib/i18n";
 import { invalidQuestions } from "@/lib/card-questions";
 import "./card-questions.css";
 
+export function NewTopicFlag({ title, disabled }: { title: string; disabled?: boolean }) {
+  const [override, setOverride] = useState<boolean>();
+  return (
+    <label className="new-topic-flag">
+      <input
+        type="checkbox"
+        name="topicOpen"
+        disabled={disabled}
+        checked={override ?? /[?？]$/.test(title.trim())}
+        onChange={(event) => setOverride(event.target.checked)}
+      />
+      {t("カード自体を未決にする")}
+    </label>
+  );
+}
+
 type Props = {
+  title: string;
   ref?: Ref<HTMLElement>;
   questions: CardQuestion[];
   body: string;
@@ -18,6 +35,7 @@ type Props = {
 
 export function CardQuestions({
   ref,
+  title,
   questions,
   body,
   readOnly,
@@ -38,13 +56,21 @@ export function CardQuestions({
       answer,
     );
   }
-  function add() {
+  function add(topic = false) {
+    if (topic) {
+      const existing = open.find((q) => q.text.trim() === title.trim());
+      if (existing) {
+        change(existing, { topic: true, text: title.trim() });
+        return;
+      }
+    }
     // Match the store's 16-byte hex identifiers, including in custom-scheme webviews.
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
-    focusId.current = id;
-    onChange([...questions, { id, text: "", resolved: false }]);
+    const question = { id, topic, text: topic ? title.trim() : "", resolved: false };
+    if (!topic) focusId.current = id;
+    onChange(topic ? [question, ...questions] : [...questions, question]);
   }
   if (readOnly && !questions.length) return null;
   return (
@@ -54,34 +80,55 @@ export function CardQuestions({
         <h3>{t("未決事項")}</h3>
         <span>{open.length}</span>
         {!readOnly && (
-          <button type="button" disabled={disabled || questions.length >= 500} onClick={add}>
+          <button
+            type="button"
+            disabled={disabled || questions.length >= 500}
+            onClick={() => add()}
+          >
             <Plus size={14} />
             {t("未決事項を追加")}
           </button>
         )}
       </div>
+      {!readOnly && !questions.some((q) => q.topic) && (
+        <button
+          className="mark-topic"
+          type="button"
+          disabled={disabled || !title.trim() || questions.length >= 500}
+          onClick={() => add(true)}
+        >
+          <CircleHelp size={14} />
+          {t("カード自体を未決にする")}
+        </button>
+      )}
       {open.map((q, i) => (
         <div className="question-item" key={q.id}>
           {readOnly ? (
             <span>{q.text}</span>
           ) : (
             <>
-              <textarea
-                className="question-text"
-                rows={2}
-                aria-label={t("未決事項 {{value0}}", { value0: i + 1 })}
-                maxLength={500}
-                ref={(node) => {
-                  if (node && focusId.current === q.id) {
-                    focusId.current = null;
-                    node.focus();
-                  }
-                }}
-                disabled={disabled}
-                placeholder={t("あとで決めたいこと")}
-                value={q.text}
-                onChange={(e) => change(q, { text: e.target.value })}
-              />
+              {q.topic ? (
+                <strong>
+                  {t("カードの主題")} · {q.text}
+                </strong>
+              ) : (
+                <textarea
+                  className="question-text"
+                  rows={2}
+                  aria-label={t("未決事項 {{value0}}", { value0: i + 1 })}
+                  maxLength={500}
+                  ref={(node) => {
+                    if (node && focusId.current === q.id) {
+                      focusId.current = null;
+                      node.focus();
+                    }
+                  }}
+                  disabled={disabled}
+                  placeholder={t("あとで決めたいこと")}
+                  value={q.text}
+                  onChange={(e) => change(q, { text: e.target.value })}
+                />
+              )}
               <div className="question-actions">
                 {onDiscuss && (
                   <button
@@ -108,8 +155,12 @@ export function CardQuestions({
                 <button
                   type="button"
                   disabled={disabled}
-                  aria-label={t("未決事項 {{value0}}を削除", { value0: i + 1 })}
-                  title={t("削除")}
+                  aria-label={
+                    q.topic
+                      ? t("主題の未決マークを外す")
+                      : t("未決事項 {{value0}}を削除", { value0: i + 1 })
+                  }
+                  title={q.topic ? t("主題の未決マークを外す") : t("削除")}
                   onClick={() => onChange(questions.filter((item) => item.id !== q.id))}
                 >
                   <X size={14} />
@@ -127,12 +178,19 @@ export function CardQuestions({
           <summary>{t("解決済み {{value0}}件", { value0: resolved.length })}</summary>
           {resolved.map((q) => (
             <div key={q.id} className="question-history">
-              <span>{q.text}</span>
+              <span>
+                {q.topic && t("カードの主題") + " · "}
+                {q.text}
+              </span>
               {!readOnly && (
                 <button
                   type="button"
-                  disabled={disabled}
-                  onClick={() => change(q, { resolved: false })}
+                  disabled={
+                    disabled || (q.topic && (!title.trim() || open.some((item) => item.topic)))
+                  }
+                  onClick={() =>
+                    change(q, { resolved: false, text: q.topic ? title.trim() : q.text })
+                  }
                 >
                   <RotateCcw size={13} />
                   {t("未決に戻す")}

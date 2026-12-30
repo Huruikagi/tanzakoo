@@ -1,6 +1,14 @@
 use super::*;
 
-fn validate_questions(questions: &[CardQuestion]) -> Result<()> {
+fn prepare_questions(title: &str, questions: &mut [CardQuestion]) -> Result<()> {
+    let mut has_topic = false;
+    for q in questions.iter_mut().filter(|q| q.topic && !q.resolved) {
+        if has_topic {
+            return Err(invalid("カードの主題は未決事項に一度だけ登録できます。"));
+        }
+        has_topic = true;
+        q.text = title.trim().into();
+    }
     let mut ids = std::collections::HashSet::new();
     let mut open = std::collections::HashSet::new();
     if questions.len() > 500
@@ -22,6 +30,7 @@ fn validate_questions(questions: &[CardQuestion]) -> Result<()> {
 
 pub(super) fn changed_questions(
     db: &Connection,
+    title: &str,
     mut questions: Vec<CardQuestion>,
     changes: QuestionChanges,
 ) -> Result<Vec<CardQuestion>> {
@@ -32,23 +41,45 @@ pub(super) fn changed_questions(
             .ok_or_else(|| invalid("未決事項のIDを確認してください。"))?;
         q.resolved = true;
     }
+    if changes.open_topic && !questions.iter().any(|q| q.topic && !q.resolved) {
+        if let Some(q) = questions
+            .iter_mut()
+            .find(|q| !q.resolved && q.text.trim() == title.trim())
+        {
+            q.topic = true;
+        } else {
+            questions.insert(
+                0,
+                CardQuestion {
+                    id: id(db)?,
+                    topic: true,
+                    text: title.trim().into(),
+                    resolved: false,
+                },
+            );
+        }
+    }
     if questions.len() + changes.add.len() > 500 {
         return Err(invalid("解決済みを含めて500件までです。"));
     }
     for text in changes.add {
+        if text.trim() == title.trim() && questions.iter().any(|q| q.topic && !q.resolved) {
+            continue;
+        }
         questions.push(CardQuestion {
             id: id(db)?,
             text: text.trim().into(),
+            topic: false,
             resolved: false,
         });
     }
-    validate_questions(&questions)?;
+    prepare_questions(title, &mut questions)?;
     Ok(questions)
 }
 
 impl Store {
     pub fn create_card(&self, title: String, body: String, source: &str) -> Result<Card> {
-        self.create_with_questions(title, body, source, vec![])
+        self.create_with_questions(title, body, source, vec![], false)
     }
     pub fn create_with_questions(
         &self,
@@ -56,14 +87,17 @@ impl Store {
         body: String,
         source: &str,
         add: Vec<String>,
+        topic_open: bool,
     ) -> Result<Card> {
         check_text(&title, &body)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let questions = changed_questions(
             &tx,
+            &title,
             vec![],
             QuestionChanges {
+                open_topic: topic_open,
                 add,
                 ..Default::default()
             },
@@ -78,7 +112,7 @@ impl Store {
                 !card
                     .questions
                     .iter()
-                    .any(|existing| existing.text == q.text)
+                    .any(|existing| existing.text == q.text && existing.topic == q.topic)
             }) {
                 return Err(invalid(
                     "同じカードがあります。未決事項の追加は既存カードへの変更として提案してください。",
@@ -109,14 +143,14 @@ impl Store {
             revision,
             title,
             body,
-            questions,
+            mut questions,
             status,
             position,
             deleted,
             ..
         } = change;
         check_text(&title, &body)?;
-        validate_questions(&questions)?;
+        prepare_questions(&title, &mut questions)?;
         if !position.is_finite() {
             return Err(invalid("並び順が不正です。"));
         }

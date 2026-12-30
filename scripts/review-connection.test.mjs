@@ -151,7 +151,7 @@ for (const route of [
                 "code-mode entry point missing",
               );
               code =
-                'text(await tools.mcp__tanzakoo__create_candidate({title:"審査接続の候補",body:"元の本文"}));';
+                'text(await tools.mcp__tanzakoo__create_candidate({title:"審査接続の候補",body:"元の本文",topic_open:true}));';
             } else {
               const db = new DatabaseSync(boardPath, { readOnly: true });
               let card;
@@ -162,7 +162,8 @@ for (const route of [
               } finally {
                 db.close();
               }
-              code = `text(await tools.mcp__tanzakoo__propose_card_change(${JSON.stringify({ card_id: card.id, base_revision: card.revision, title: card.title, body: "提案された本文", reason: "審査接続の検証" })}));`;
+              const topic = card.questions[0];
+              code = `text(await tools.mcp__tanzakoo__propose_card_change(${JSON.stringify({ card_id: card.id, base_revision: card.revision, title: card.title, body: "提案された本文", reason: "審査接続の検証", questions: { resolve: [topic.id] } })}));`;
             }
             item = {
               id: `tool_${requests.length}`,
@@ -350,6 +351,9 @@ for (const route of [
               .map((r) => JSON.parse(r.data));
             assert.equal(proposals.length, 1);
             assert.equal(proposals[0].state, "pending");
+            assert.equal(cards[0].questions[0].topic, true);
+            assert.equal(cards[0].questions[0].resolved, false);
+            assert.equal(proposals[0].questions[0].resolved, true);
           } finally {
             db.close();
           }

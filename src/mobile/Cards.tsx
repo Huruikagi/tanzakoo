@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Check, ChevronRight, Plus } from "lucide-react";
 import type { Card } from "../bindings/Card";
 import type { Controls } from "./use-companion";
-import { CardQuestions } from "../components/CardQuestions";
+import { CardQuestions, NewTopicFlag } from "../components/CardQuestions";
 import {
   invalidQuestions,
   matchesCard,
@@ -11,6 +11,7 @@ import {
   questionSummary,
   cardChanged,
   questionReference,
+  retitle,
 } from "../lib/card-questions";
 import type { CardReference } from "../bindings/CardReference";
 
@@ -31,6 +32,7 @@ export function Cards({
 }: Controls & { discuss?: (ref: CardReference) => void }) {
   const [edit, setEdit] = useState<Card | "new">();
   const [filter, setFilter] = useState("");
+  const [newTitle, setNewTitle] = useState("");
   const [onlyOpen, setOnlyOpen] = useState(false);
   if (edit) {
     const card = edit === "new" ? null : edit;
@@ -50,7 +52,7 @@ export function Cards({
               type: "board",
               action: card
                 ? { type: "updateCard", card: { ...card, title, body, status } }
-                : { type: "createCard", title, body },
+                : { type: "createCard", title, body, topicOpen: fields.has("topicOpen") },
             });
             if (saved) {
               setFilter("");
@@ -63,9 +65,10 @@ export function Cards({
             {t("タイトル")}
             <input
               name="title"
-              value={card?.title}
+              value={card?.title ?? newTitle}
               onChange={(e) => {
-                if (card) setEdit({ ...card, title: e.target.value });
+                if (card) setEdit({ ...card, ...retitle(card.questions, e.target.value) });
+                else setNewTitle(e.target.value);
               }}
               maxLength={200}
               required
@@ -101,8 +104,10 @@ export function Cards({
               readOnly={writing}
             />
           </label>
+          {!card && <NewTopicFlag title={newTitle} disabled={writing} />}
           {card && (
             <CardQuestions
+              title={card.title}
               questions={card.questions}
               body={card.body}
               canDiscuss={
@@ -166,7 +171,13 @@ export function Cards({
     <main>
       <div className="toolbar">
         <h1>{t("カード")}</h1>
-        <button className="primary" onClick={() => setEdit("new")}>
+        <button
+          className="primary"
+          onClick={() => {
+            setNewTitle("");
+            setEdit("new");
+          }}
+        >
           <Plus size={18} />
           {t("追加")}
         </button>

@@ -9,11 +9,23 @@ export function cardChanged(a: Content, b: Content) {
     a.title !== b.title ||
     a.body !== b.body ||
     a.questions.length !== b.questions.length ||
-    a.questions.some(({ id, text, resolved }, index) => {
+    a.questions.some(({ id, text, resolved, topic }, index) => {
       const other = b.questions[index];
-      return id !== other.id || text !== other.text || resolved !== other.resolved;
+      return (
+        id !== other.id ||
+        text !== other.text ||
+        resolved !== other.resolved ||
+        topic !== other.topic
+      );
     })
   );
+}
+
+export function retitle(questions: CardQuestion[], title: string) {
+  return {
+    title,
+    questions: questions.map((q) => (q.topic && !q.resolved ? { ...q, text: title.trim() } : q)),
+  };
 }
 
 export function questionReference(card: Card, question: CardQuestion): CardReference {
@@ -21,6 +33,10 @@ export function questionReference(card: Card, question: CardQuestion): CardRefer
 }
 
 export function discussionPrompt(reference: CardReference) {
+  if (reference.quote === reference.title)
+    return t("「{{title}}」について、まだ決まっていない点を話し合いたいです。", {
+      title: reference.title,
+    });
   return t("「{{title}}」の未決事項「{{question}}」について話し合いたいです。", {
     title: reference.title,
     question: reference.quote,
@@ -44,7 +60,12 @@ export function matchesCard(card: Card, search: string, onlyOpen: boolean) {
 }
 
 export function questionSummary(questions: CardQuestion[]) {
-  return questions.map((q) => `[${q.resolved ? t("解決済み") : t("未決")}] ${q.text}`).join("\n");
+  return questions
+    .map(
+      (q) =>
+        `[${q.resolved ? t("解決済み") : t("未決")}] ${q.topic ? t("カードの主題") + " · " : ""}${q.text}`,
+    )
+    .join("\n");
 }
 
 export function invalidQuestions(questions: CardQuestion[]) {

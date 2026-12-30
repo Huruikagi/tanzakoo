@@ -76,7 +76,7 @@ it("sends the selected open question while keeping the chat draft", async () => 
         deleted: false,
         createdAt: 1,
         updatedAt: 2,
-        questions: [{ id: "q", text: reference.quote, resolved: false }],
+        questions: [{ id: "q", text: reference.quote, topic: false, resolved: false }],
       },
     ],
   };
@@ -187,7 +187,9 @@ it("keeps a conflicted card and its open question draft at the original revision
       card: {
         ...card,
         body: "草案",
-        questions: [{ id: expect.any(String), text: "どこで使うか", resolved: false }],
+        questions: [
+          { id: expect.any(String), text: "どこで使うか", topic: false, resolved: false },
+        ],
       },
     },
   });
