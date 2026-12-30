@@ -1,4 +1,5 @@
-//! Personal companion. Only the loopback Tailscale Serve proxy is trusted.
+//! Personal companion. The desktop always listens on loopback. The launcher
+//! either uses Tailscale Serve or terminates TLS on a private LAN interface.
 //! Never forward arbitrary Tauri commands or expose CLI settings/session IDs.
 use crate::{AppState, agent, commands, model::*};
 use axum::{
@@ -18,9 +19,17 @@ use tauri::{AppHandle, Emitter, Manager};
 mod tests;
 
 #[derive(Clone)]
-struct Access {
-    login: String,
-    origin: String,
+enum Access {
+    Tailscale {
+        login: String,
+        origin: String,
+    },
+    Lan {
+        authorization: String,
+        cookie: String,
+        dns: String,
+        address: String,
+    },
 }
 
 impl Access {
@@ -34,10 +43,63 @@ impl Access {
         {
             return Err("Invalid Tailscale login or DNS name");
         }
-        Ok(Self {
+        Ok(Self::Tailscale {
             login,
             origin: format!("https://{host}:8443"),
         })
+    }
+
+    fn lan(
+        authorization: String,
+        session: &str,
+        host: String,
+        address: String,
+    ) -> Result<Self, &'static str> {
+        let ip = address
+            .parse::<std::net::Ipv4Addr>()
+            .map_err(|_| "Invalid LAN IP")?;
+        if !ip.is_private()
+            || !host.ends_with(".local")
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            || !authorization.starts_with("Basic ")
+            || authorization.len() < 30
+            || session.len() != 64
+            || !session.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("Invalid LAN configuration");
+        }
+        Ok(Self::Lan {
+            authorization,
+            cookie: format!("__Host-tanzakoo={session}"),
+            dns: format!("{host}:8443"),
+            address: format!("{ip}:8443"),
+        })
+    }
+
+    fn authenticated(&self, headers: &HeaderMap) -> bool {
+        let (name, expected) = match self {
+            Self::Tailscale { login, .. } => ("tailscale-user-login", login),
+            Self::Lan {
+                authorization,
+                cookie,
+                ..
+            } => {
+                if headers
+                    .get_all(header::COOKIE)
+                    .iter()
+                    .filter_map(|h| h.to_str().ok())
+                    .flat_map(|h| h.split(';'))
+                    .any(|pair| pair.trim() == cookie)
+                {
+                    return true;
+                }
+                ("authorization", authorization)
+            }
+        };
+        let mut fields = headers.get_all(name).iter();
+        fields.next().is_some_and(|v| v == expected) && fields.next().is_none()
     }
 
     fn allows(&self, headers: &HeaderMap, method: &Method) -> bool {
@@ -45,21 +107,54 @@ impl Access {
             let mut fields = headers.get_all(name).iter();
             fields.next().is_some_and(|v| v == value) && fields.next().is_none()
         };
-        matches("tailscale-user-login", &self.login)
+        let origin = match self {
+            Self::Tailscale { origin, .. } => origin.as_str(),
+            Self::Lan { dns, address, .. } => {
+                let Some(host) = [dns, address]
+                    .into_iter()
+                    .find(|host| matches("host", host))
+                else {
+                    return false;
+                };
+                &format!("https://{host}")
+            }
+        };
+        self.authenticated(headers)
             && (method == Method::GET
                 || (method == Method::POST
-                    && matches("origin", &self.origin)
+                    && matches("origin", origin)
                     && matches("x-tanzakoo", "mobile")))
     }
 }
 
 async fn authorize(State(access): State<Access>, request: Request, next: Next) -> Response {
     let mut response = if access.allows(request.headers(), request.method()) {
-        next.run(request).await
+        // WebKit cannot always replay a POST body after a Basic challenge.
+        // Issue a per-launch, host-only session on the authenticated page load.
+        let page = request.method() == Method::GET && request.uri().path() == "/";
+        let mut result = next.run(request).await;
+        if page && let Access::Lan { cookie, .. } = &access {
+            result.headers_mut().insert(
+                header::SET_COOKIE,
+                format!("{cookie}; Path=/; HttpOnly; Secure; SameSite=Strict")
+                    .parse()
+                    .unwrap(),
+            );
+        }
+        result
+    } else if matches!(access, Access::Lan { .. }) && !access.authenticated(request.headers()) {
+        (
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::WWW_AUTHENTICATE,
+                "Basic realm=\"Tanzakoo Personal\"",
+            )],
+        )
+            .into_response()
     } else {
         (
             StatusCode::FORBIDDEN,
-            "Tailscale のログインと接続先を確認してください。",
+            "ログインと接続先を確認してください。",
         )
             .into_response()
     };
@@ -86,10 +181,26 @@ struct Live {
 }
 
 pub(crate) fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let Ok(login) = std::env::var("TANZAKOO_MOBILE_LOGIN") else {
-        return Ok(());
+    let access = match (
+        std::env::var("TANZAKOO_MOBILE_LOGIN").ok(),
+        std::env::var("TANZAKOO_LAN_IP").ok(),
+    ) {
+        (None, None) => return Ok(()),
+        (Some(login), None) => Access::new(login, std::env::var("TANZAKOO_MOBILE_HOST")?)?,
+        (None, Some(ip)) => {
+            let mut auth = String::new();
+            std::io::stdin().read_line(&mut auth)?;
+            let mut session = String::new();
+            std::io::stdin().read_line(&mut session)?;
+            Access::lan(
+                auth.trim_end().into(),
+                session.trim_end(),
+                std::env::var("TANZAKOO_MOBILE_HOST")?,
+                ip,
+            )?
+        }
+        _ => return Err("Choose a single mobile connection mode".into()),
     };
-    let access = Access::new(login, std::env::var("TANZAKOO_MOBILE_HOST")?)?;
     let asset = |path: &str| -> Result<_, String> {
         app.asset_resolver()
             .get(path.into())

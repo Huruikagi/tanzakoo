@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn lan_credentials_are_scoped_to_the_configured_local_origin() {
+    let auth = "Basic aToxMjM0NTY3ODlhYmNkZWYw";
+    let session = "a".repeat(64);
+    let make = |ip: &str| Access::lan(auth.into(), &session, "desk.local".into(), ip.into());
+    assert!(make("0.0.0.0").is_err());
+    assert!(make("8.8.8.8").is_err());
+    let access = make("192.168.3.46").unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert("host", "desk.local:8443".parse().unwrap());
+    headers.insert("tailscale-user-login", "me@example.com".parse().unwrap());
+    assert!(!access.allows(&headers, &Method::GET));
+    headers.insert("authorization", auth.parse().unwrap());
+    assert!(access.allows(&headers, &Method::GET));
+    headers.insert("x-tanzakoo", "mobile".parse().unwrap());
+    headers.insert("origin", "https://desk.local:8443".parse().unwrap());
+    assert!(access.allows(&headers, &Method::POST));
+    headers.remove("authorization");
+    headers.insert("cookie", "__Host-tanzakoo=old".parse().unwrap());
+    assert!(!access.allows(&headers, &Method::POST));
+    headers.insert(
+        "cookie",
+        format!("a=b; __Host-tanzakoo={session}").parse().unwrap(),
+    );
+    assert!(access.allows(&headers, &Method::POST));
+    headers.insert("host", "192.168.3.46:8443".parse().unwrap());
+    assert!(!access.allows(&headers, &Method::POST));
+    headers.insert("origin", "https://192.168.3.46:8443".parse().unwrap());
+    assert!(access.allows(&headers, &Method::POST));
+    headers.insert("host", "other.local:8443".parse().unwrap());
+    assert!(!access.allows(&headers, &Method::GET));
+}
+
+#[test]
 fn requires_an_unambiguous_owner_and_same_origin_post() {
     let access = Access::new("me@example.com".into(), "desktop.home.ts.net".into()).unwrap();
     let mut headers = HeaderMap::new();

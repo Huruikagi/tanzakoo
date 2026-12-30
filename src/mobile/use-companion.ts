@@ -51,8 +51,8 @@ async function request<T>(body: object): Promise<T> {
       signal: controller.signal,
       redirect: "error",
     });
-    if (response.status === 403)
-      throw new Error(t("Tailscaleのアカウントと接続先を確認してください。"));
+    if (response.status === 401 || response.status === 403)
+      throw new Error(t("ログインと接続先を確認してください。"));
     if (!response.ok) {
       const problem = await response.json().catch(() => null);
       throw new Error(

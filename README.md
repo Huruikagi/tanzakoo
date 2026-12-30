@@ -26,7 +26,7 @@ mise exec -- pnpm tauri dev
 
 `mise exec -- pnpm dev` だけでも画面をプレビューできます。ブラウザプレビューでは保存とエージェント接続は利用できません。
 
-個人用のWindows PCを起動したままiPhoneで使う場合は、両端末を同じTailscaleアカウントで接続して `mise exec -- pnpm mobile` を実行します。[準備と使い方](notes/personal-mobile.md)を参照してください。通常版とは保存先が分かれます。
+個人用のWindows PCを起動したままiPhoneで使う場合は、同じ自宅LANなら `mise exec -- pnpm mobile:lan`、Tailscale経由なら `mise exec -- pnpm mobile` を実行します。[準備と使い方](notes/personal-mobile.md)を参照してください。通常版とは保存先が分かれます。
 
 開発サーバーを使わずに起動する場合は、画面を内蔵した実行ファイルを作れます。
 

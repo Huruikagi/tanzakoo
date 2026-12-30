@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { startLan } from "./mobile-lan.mjs";
 
 export function identity(status) {
   const login = status.User?.[status.Self?.UserID]?.LoginName;
@@ -28,7 +29,7 @@ export function inUse(config) {
   );
 }
 
-async function start() {
+function start() {
   const installed = resolve(process.env.ProgramFiles ?? ".", "Tailscale", "tailscale.exe");
   const cli = existsSync(installed) ? installed : "tailscale";
   const read = (...args) =>
@@ -43,6 +44,27 @@ async function start() {
   if (inUse(read("serve", "status")))
     throw new Error("Tailscaleの8443番は使用中です。既存の設定は変更しません。");
 
+  return launch({ TANZAKOO_MOBILE_LOGIN: login, TANZAKOO_MOBILE_HOST: host }, (port, app) => {
+    const target = "http://127.0.0.1:" + port;
+    if (inUse(read("serve", "status"))) throw new Error("Tailscaleの8443番が使用中です。");
+    console.log("iPhoneのSafariで開くURL  https://" + host + ":8443/");
+    // The foreground session belongs to this process. Never use Funnel, --bg or reset.
+    const proxy = spawn(cli, ["serve", "--https=8443", target], { stdio: "inherit" });
+    app.once("exit", () => {
+      if (proxy.exitCode === null) proxy.kill();
+    });
+    proxy.on("error", (err) => {
+      console.error(err.message);
+      process.exitCode = 1;
+    });
+    proxy.on("exit", () => {
+      if (app.exitCode === null && app.signalCode === null)
+        console.error("Tailscale Serveが停止しました。PCアプリを終了してから再起動してください。");
+    });
+  });
+}
+
+async function launch(settings, connect, authorization) {
   // Use the project's mise-managed pnpm and an embedded frontend, without a dev server.
   const pnpm = process.env.npm_execpath;
   const build = ["run", "build:mobile-host"];
@@ -53,14 +75,18 @@ async function start() {
   }
   const exe = resolve(process.env.CARGO_TARGET_DIR || "src-tauri/target", "debug", "tanzakoo.exe");
   const app = spawn(exe, [], {
-    stdio: ["inherit", "pipe", "inherit"],
-    env: { ...process.env, TANZAKOO_MOBILE_LOGIN: login, TANZAKOO_MOBILE_HOST: host },
+    stdio: [authorization ? "pipe" : "inherit", "pipe", "inherit"],
+    env: { ...process.env, ...settings },
   });
-  let proxy;
+  // Do not pass the LAN password in argv or an environment inherited by AI tools.
+  if (authorization) {
+    app.stdin.on("error", () => console.error("LAN認証の初期化に失敗しました。"));
+    app.stdin.end(authorization + "\n");
+  }
+  let connected = false;
   let closed = false;
   app.on("exit", (code) => {
     closed = true;
-    if (proxy?.exitCode === null) proxy.kill();
     if (code) process.exitCode = code;
   });
   app.on("error", (err) => {
@@ -70,30 +96,24 @@ async function start() {
   });
   for await (const line of createInterface({ input: app.stdout })) {
     const match = /^TANZAKOO_MOBILE_PORT=(\d+)$/.exec(line);
-    if (!match || closed || proxy) continue;
-    const target = "http://127.0.0.1:" + match[1];
-    if (inUse(read("serve", "status"))) throw new Error("Tailscaleの8443番が使用中です。");
-    console.log("iPhoneのSafariで開くURL  https://" + host + ":8443/");
-    // The foreground session belongs to this process. Never use Funnel, --bg or reset.
-    proxy = spawn(cli, ["serve", "--https=8443", target], { stdio: "inherit" });
-    proxy.on("error", (err) => {
-      console.error(err.message);
-      process.exitCode = 1;
-    });
-    proxy.on("exit", () => {
-      if (!closed)
-        console.error("Tailscale Serveが停止しました。PCアプリを終了してから再起動してください。");
-    });
+    if (!match || closed || connected) continue;
+    connected = true;
+    connect(Number(match[1]), app);
   }
-  if (!proxy)
+  if (!connected)
     throw new Error("個人版を開始できませんでした。PCで起動済みのTanzakooを確認してください。");
 }
 
 if (import.meta.main) {
-  start().catch((error) => {
-    console.error(
-      error.code === "ENOENT" ? "Tailscaleをインストールして接続してください。" : error.message,
-    );
-    process.exitCode = 1;
-  });
+  const lan = process.argv.includes("--lan");
+  Promise.resolve()
+    .then(() => (lan ? startLan(launch) : start()))
+    .catch((error) => {
+      console.error(
+        error.code === "ENOENT" && !lan
+          ? "Tailscaleをインストールして接続してください。"
+          : error.message,
+      );
+      process.exitCode = 1;
+    });
 }
