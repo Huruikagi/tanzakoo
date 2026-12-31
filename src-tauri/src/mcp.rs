@@ -105,7 +105,7 @@ impl BoardTools {
     }
     pub fn new(store: Store, source: String, turn: Option<(String, String)>) -> Self {
         Self {
-            store,
+            store: store.for_proposals_from(turn.as_ref().map(|(_, id)| id.clone())),
             source,
             turn,
             tool_router: Self::tool_router(),
@@ -184,7 +184,7 @@ impl BoardTools {
         ))
     }
     #[tool(
-        description = "Propose a complete new title/body for an existing card at its current revision. Read get_board first, including the card's pending proposal. Each card has at most one pending proposal: this replaces the previous one. Preserve still-relevant changes from that proposal in the complete replacement; do not send only the latest incremental edit. It stays pending until the USER applies it in the UI. This tool never applies the change. Explain the reason."
+        description = "Propose a complete new title/body for an existing card at its current revision. Read get_board first, including the card's pending proposal. Each card has at most one pending proposal: this replaces the previous one. Preserve still-relevant changes from that proposal in the complete replacement; do not send only the latest incremental edit. Tanzakoo may apply it after a successful turn if the user enabled auto-commit. Until applied, it is pending. This tool never applies the change. Explain the reason."
     )]
     fn propose_card_change(&self, Parameters(p): Parameters<EditProposal>) -> CallToolResult {
         response(self.store.propose_with_questions(
@@ -209,7 +209,7 @@ impl BoardTools {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for BoardTools {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions("Tanzakoo board tools. Ideas can be created freely. report_discussion may move an actively discussed candidate to discuss; it never approves content. Existing card content changes require a proposal and user approval in Tanzakoo. Never treat an unapproved proposal as board truth.")
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions("Tanzakoo board tools. Ideas can be created freely. report_discussion may move an actively discussed candidate to discuss; it never approves content. Existing card edits require a proposal. Only Tanzakoo can apply it under the user's approval settings. Never treat an unapproved proposal as board truth.")
     }
 }
 pub async fn serve(

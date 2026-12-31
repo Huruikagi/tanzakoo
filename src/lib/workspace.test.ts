@@ -290,7 +290,7 @@ describe("chat lifecycle", () => {
       let finish!: () => void;
       vi.mocked(api.send).mockReturnValue(
         new Promise((resolve) => {
-          finish = resolve;
+          finish = () => resolve("turn");
         }),
       );
       const first = useWorkspace.getState().broadenTopics();
@@ -362,7 +362,7 @@ describe("chat lifecycle", () => {
     const conversation = { id: "c1", title: "new", agent: "codex", sessionId: null, createdAt: 1 };
     vi.mocked(api.action).mockResolvedValue({ ...emptySnapshot, conversations: [conversation] });
     vi.mocked(api.snapshot).mockResolvedValue({ ...emptySnapshot, conversations: [conversation] });
-    vi.mocked(api.send).mockResolvedValue();
+    vi.mocked(api.send).mockResolvedValue("turn");
     useWorkspace.getState().attach(card);
     const a = useWorkspace.getState().send("TODOアプリを考えたい", "codex");
     const b = useWorkspace.getState().send("TODOアプリを考えたい", "codex");
@@ -623,7 +623,7 @@ it("sends an external conversation without requiring a ChatGPT account and keeps
   };
   useWorkspace.setState({ snapshot, conversation: c.id, planStatus: null });
   vi.mocked(api.snapshot).mockResolvedValue(snapshot);
-  vi.mocked(api.send).mockResolvedValue();
+  vi.mocked(api.send).mockResolvedValue("turn");
   expect(await useWorkspace.getState().send("hello", "codex")).toBe(true);
   expect(api.send).toHaveBeenCalledWith("ext", "hello", [], "a");
   expect(api.action).not.toHaveBeenCalled();

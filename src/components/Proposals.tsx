@@ -5,6 +5,23 @@ import { Check, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TextDiff } from "./TextDiff";
+import type { Proposal } from "@/bindings/Proposal";
+import { questionSummary } from "@/lib/card-questions";
+
+export function cardProposalFields(p: Proposal) {
+  const fields = [
+    { label: t("タイトル"), before: p.beforeTitle, after: p.title },
+    { label: t("本文"), before: p.beforeBody, after: p.body },
+  ];
+  if (p.questions.length || p.beforeQuestions.length) {
+    fields.push({
+      label: t("未決事項"),
+      before: questionSummary(p.beforeQuestions),
+      after: questionSummary(p.questions),
+    });
+  }
+  return fields;
+}
 
 /** Pending AI proposals for one target. Renders nothing when there are none. */
 export function Proposals({

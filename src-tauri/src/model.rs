@@ -43,6 +43,9 @@ pub struct Card {
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct Proposal {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message_id: Option<String>,
     pub card_id: String,
     pub base_revision: u32,
     pub before_title: String,
@@ -302,6 +305,8 @@ pub struct Snapshot {
     pub external_connection_checks: std::collections::BTreeMap<String, ExternalConnectionCheck>,
     /// Agents the user has agreed to send project content to. App-wide, not per project.
     pub consents: Vec<String>,
+    #[serde(default)]
+    pub auto_commit_cards: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
@@ -368,6 +373,13 @@ pub enum BoardAction {
         /// `codex`, or an external CLI id.
         agent: String,
         settings: ChatSettings,
+    },
+    ConfigureAutoCommit {
+        cards: bool,
+    },
+    AutoCommitProposals {
+        message_id: String,
+        ids: Vec<String>,
     },
 }
 

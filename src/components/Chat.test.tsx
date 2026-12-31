@@ -121,7 +121,7 @@ it("sends a choice once while preserving the draft and attached references", asy
   vi.mocked(api.send).mockImplementation(
     () =>
       new Promise((resolve) => {
-        finish = resolve;
+        finish = () => resolve("turn");
       }),
   );
   vi.mocked(api.snapshot).mockResolvedValue({
@@ -155,7 +155,7 @@ it("keeps free-text replies available and isolates questions between conversatio
   const user = userEvent.setup();
   const snapshot = questionSnapshot();
   useWorkspace.setState({ snapshot, conversation: "c" });
-  vi.mocked(api.send).mockResolvedValue();
+  vi.mocked(api.send).mockResolvedValue("turn");
   vi.mocked(api.snapshot).mockResolvedValue({
     ...snapshot,
     questions: [{ ...choiceQuestion, state: "dismissed" }],
@@ -198,7 +198,7 @@ it("stacks questions, preserves per-question free text across navigation, and se
   };
   const snapshot = { ...questionSnapshot(), questions: [choiceQuestion, second] };
   useWorkspace.setState({ snapshot, conversation: "c" });
-  vi.mocked(api.send).mockResolvedValue();
+  vi.mocked(api.send).mockResolvedValue("turn");
   vi.mocked(api.snapshot).mockResolvedValue({
     ...snapshot,
     questions: [
@@ -434,6 +434,117 @@ function proposalSnapshot() {
     })),
   };
 }
+it("enables auto-commit for the current project without approving existing proposals", async () => {
+  const user = userEvent.setup();
+  const snapshot = proposalSnapshot();
+  useWorkspace.setState({ snapshot });
+  vi.mocked(api.action)
+    .mockResolvedValueOnce({ ...snapshot, autoCommitCards: true })
+    .mockResolvedValueOnce(snapshot);
+  render(<Chat />);
+  await user.click(screen.getByRole("button", { name: "オートコミット" }));
+  const item = screen.getByRole("menuitemcheckbox", { name: "カードの変更提案を自動適用" });
+  expect(item).not.toBeChecked();
+  await user.click(item);
+  expect(api.action).toHaveBeenCalledExactlyOnceWith(
+    { type: "configureAutoCommit", cards: true },
+    "a",
+  );
+  const button = screen.getByRole("button", { name: "オートコミット ON" });
+  expect(screen.getByRole("button", { name: "まとめて承認 (2)" })).toBeEnabled();
+  act(() => useWorkspace.setState({ busy: { kind: "chat", conversation: null } }));
+  expect(button).toBeDisabled();
+  act(() => useWorkspace.setState({ busy: null }));
+  await user.click(button);
+  await user.click(screen.getByRole("menuitemcheckbox"));
+  expect(api.action).toHaveBeenLastCalledWith({ type: "configureAutoCommit", cards: false }, "a");
+  expect(screen.getByRole("button", { name: "オートコミット" })).toBeEnabled();
+});
+
+it("auto-commits only eligible proposals from the finished turn and keeps their diff in history", async () => {
+  const user = userEvent.setup();
+  const base = { ...questionSnapshot(), questions: [], autoCommitCards: true };
+  const p = { ...proposalSnapshot().proposals[0]!, messageId: "m" };
+  const snapshot = {
+    ...base,
+    cards: [
+      topic,
+      { ...topic, id: "editing" },
+      { ...topic, id: "archived", deleted: true },
+      { ...topic, id: "stale", revision: 3 },
+      { ...topic, id: "old" },
+    ],
+    proposals: [
+      p,
+      ...["editing", "archived", "stale", "old"].map((id) => ({
+        ...p,
+        id,
+        cardId: id,
+        messageId: id === "old" ? "earlier" : "m",
+      })),
+      { ...p, id: "replaced", state: "superseded" },
+    ],
+    memoryProposals: [
+      {
+        id: "memory",
+        baseRevision: 1,
+        beforeMemory: "",
+        memory: "提案",
+        reason: "理由",
+        state: "pending",
+      },
+    ],
+  };
+  useWorkspace.setState({ snapshot: base, conversation: "c" });
+  vi.mocked(api.send).mockImplementation(async () => {
+    useWorkspace.getState().draft("editing", { ...topic, body: "下書き" });
+    return "m";
+  });
+  vi.mocked(api.snapshot).mockResolvedValue(snapshot);
+  vi.mocked(api.action).mockResolvedValue({
+    ...snapshot,
+    proposals: snapshot.proposals.map((proposal) =>
+      proposal.id === p.id ? { ...p, state: "autoApplied" } : proposal,
+    ),
+  });
+  render(<Chat />);
+  await act(async () => {
+    await useWorkspace.getState().send("相談", "codex");
+  });
+  expect(api.action).toHaveBeenCalledExactlyOnceWith(
+    { type: "autoCommitProposals", messageId: "m", ids: [p.id] },
+    "a",
+  );
+  expect(useWorkspace.getState().drafts.editing?.body).toBe("下書き");
+  await user.click(screen.getByText("カード1件に変更を自動適用しました"));
+  expect(await screen.findByLabelText("本文の差分")).toHaveTextContent(p.body);
+  const history = within(screen.getByLabelText("会話メッセージ"));
+  await user.click(history.getByRole("button", { name: topic.title }));
+  expect(useWorkspace.getState().selected).toBe(topic.id);
+});
+
+it.each(["disabled", "interrupted", "failed", "conflict"])(
+  "handles auto-commit when %s",
+  async (scenario) => {
+    const snapshot = {
+      ...proposalSnapshot(),
+      consents: ["codex"],
+      autoCommitCards: scenario !== "disabled",
+      proposals: proposalSnapshot().proposals.map((p) => ({ ...p, messageId: "turn" })),
+    };
+    useWorkspace.setState({ snapshot: { ...snapshot, proposals: [] }, conversation: "c" });
+    vi.mocked(api.snapshot).mockResolvedValue(snapshot);
+    if (scenario === "failed") vi.mocked(api.send).mockRejectedValue("失敗");
+    else vi.mocked(api.send).mockResolvedValue(scenario === "interrupted" ? null : "turn");
+    vi.mocked(api.action).mockRejectedValue("競合");
+    expect(await useWorkspace.getState().send("相談", "codex")).toBe(scenario !== "failed");
+    expect(api.action).toHaveBeenCalledTimes(scenario === "conflict" ? 1 : 0);
+    expect(useWorkspace.getState().snapshot.proposals).toEqual(snapshot.proposals);
+    expect(useWorkspace.getState().busy).toBeNull();
+    if (scenario === "conflict") expect(useWorkspace.getState().error).toBe("競合");
+  },
+);
+
 it("lists project proposals across conversations and approves the displayed IDs without losing the composer", async () => {
   const user = userEvent.setup();
   const snapshot = proposalSnapshot();
@@ -536,7 +647,7 @@ it("keeps an unsent draft and its references when broadening creates the first c
   useWorkspace.getState().attach(topic);
   vi.mocked(api.action).mockResolvedValue(snapshot);
   vi.mocked(api.snapshot).mockResolvedValue(snapshot);
-  vi.mocked(api.send).mockResolvedValue();
+  vi.mocked(api.send).mockResolvedValue("turn");
   render(<Chat />);
   await user.type(screen.getByLabelText("エージェントへのメッセージ"), "入力途中の考え");
   await act(async () => {
@@ -753,7 +864,7 @@ it("keeps ordinary Enter for newlines and sends with Ctrl+Enter", async () => {
   vi.mocked(api.setConsent).mockResolvedValue(consented);
   vi.mocked(api.action).mockResolvedValue({ ...consented, conversations: [conversation] });
   vi.mocked(api.snapshot).mockResolvedValue({ ...consented, conversations: [conversation] });
-  vi.mocked(api.send).mockResolvedValue();
+  vi.mocked(api.send).mockResolvedValue("turn");
   render(<Chat />);
   await user.type(
     screen.getByLabelText("エージェントへのメッセージ"),

@@ -1,5 +1,6 @@
 import { t } from "@/lib/i18n";
 import { api, agentUnavailable } from "../api";
+import { proposalBlockReason } from "../proposals";
 import type { WorkspaceSlice, Busy, Permission } from "./types";
 const BROADEN_TOPICS_PROMPT =
   "話題を広げてください。既存カードとプロジェクトの前提を見て、新しい切り口の候補を3〜5枚ほど追加してください。既存カードやメモリの変更・移動は不要です。";
@@ -104,6 +105,7 @@ export const createAgentSlice: WorkspaceSlice<
       });
       return false;
     }
+    const { autoCommitCards, project } = get().snapshot;
     // Lock before creating the first conversation to prevent duplicate sends on double click.
     set({
       busy: { kind: "chat", conversation: get().conversation },
@@ -123,18 +125,42 @@ export const createAgentSlice: WorkspaceSlice<
       busy: { kind: "chat", conversation: id },
       references: useReferences ? [] : pendingReferences,
     });
+    let completedTurn: string | null = null;
     try {
-      if (questionAnswers) {
-        await api.send(id, text, references, get().snapshot.project.id, questionAnswers);
-      } else {
-        await api.send(id, text, references, get().snapshot.project.id);
-      }
+      completedTurn = questionAnswers
+        ? await api.send(id, text, references, project.id, questionAnswers)
+        : await api.send(id, text, references, project.id);
       return true;
     } catch (error) {
       set({ chatError: String(error), ...(useReferences ? { references } : {}) });
       return false;
     } finally {
       await get().refresh();
+      // A proposal failure must not make the composer resend a successful message.
+      const { snapshot, drafts, error } = get();
+      if (
+        completedTurn &&
+        autoCommitCards &&
+        snapshot.autoCommitCards &&
+        snapshot.project.id === project.id &&
+        !error
+      ) {
+        const ids = snapshot.proposals
+          .filter(
+            (p) =>
+              p.messageId === completedTurn &&
+              p.state === "pending" &&
+              !proposalBlockReason(
+                p,
+                snapshot.cards.find((c) => c.id === p.cardId),
+                drafts[p.cardId],
+              ),
+          )
+          .map((p) => p.id);
+        if (ids.length) {
+          await get().act({ type: "autoCommitProposals", messageId: completedTurn, ids });
+        }
+      }
       set({ busy: null, stream: "", activity: "", permissions: [] });
     }
   },

@@ -41,6 +41,7 @@ export const agentUnavailable = (snapshot: Snapshot, agent: string) =>
   (agent !== "codex" && !(snapshot.externalAgentsAvailable && externalAgent(agent))) ||
   snapshot.agents.some((a) => a.id === agent && a.command === CLAUDE_UNAVAILABLE);
 export const emptySnapshot: Snapshot = {
+  autoCommitCards: false,
   externalAgentsAvailable: false,
   personalClaudeAvailable: false,
   materials: [],
@@ -100,7 +101,7 @@ export const api = {
     projectId: string,
     questionAnswers?: QuestionAnswer[],
   ) =>
-    invoke<void>("send_prompt", {
+    invoke<string | null>("send_prompt", {
       conversationId,
       text,
       references,

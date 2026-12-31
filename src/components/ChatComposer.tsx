@@ -9,6 +9,7 @@ import { chatRunning, useWorkspace } from "@/lib/workspace";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { ChatSettings } from "./ChatSettings";
+import { AutoCommitMenu } from "./AutoCommit";
 
 export const ChatComposer = memo(function ChatComposer({
   text,
@@ -41,7 +42,14 @@ export const ChatComposer = memo(function ChatComposer({
   );
   return (
     <div className="composer-area">
-      {!unavailable && <ChatSettings agent={selectedAgent} />}
+      {!unavailable && (
+        <div className="flex items-center justify-between gap-1">
+          <div className="min-w-0">
+            <ChatSettings agent={selectedAgent} />
+          </div>
+          <AutoCommitMenu />
+        </div>
+      )}
       {usingPlan && (
         <div className="hint muted">
           {planSignedIn ? t("ChatGPTプランを使用中") : t("ChatGPTプランへの再サインインが必要です")}

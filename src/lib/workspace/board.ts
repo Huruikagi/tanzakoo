@@ -74,7 +74,7 @@ export const createBoardSlice: WorkspaceSlice<
     const projectId = get().snapshot.project.id;
     return serialized(async () => {
       try {
-        if (action.type === "applyProposals") {
+        if (action.type === "applyProposals" || action.type === "autoCommitProposals") {
           const state = get();
           if (state.snapshot.project.id !== projectId)
             throw new Error(t("プロジェクトが変わっています。"));
@@ -116,7 +116,7 @@ export const createBoardSlice: WorkspaceSlice<
         return snapshot;
       } catch (error) {
         set({ error: String(error) });
-        if (action.type === "applyProposals") {
+        if (action.type === "applyProposals" || action.type === "autoCommitProposals") {
           // A proposal may have been replaced by the agent since it was displayed.
           try {
             const snapshot = await api.snapshot();

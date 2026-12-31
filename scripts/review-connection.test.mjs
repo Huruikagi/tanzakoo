@@ -268,7 +268,14 @@ for (const route of [
         if (withMcp)
           assert.ok(existsSync(binary), "Build the current Tanzakoo binary before this test");
         const mcpServers = withMcp
-          ? [{ name: "tanzakoo", command: binary, args: ["--mcp", boardPath, "codex"], env: [] }]
+          ? [
+              {
+                name: "tanzakoo",
+                command: binary,
+                args: ["--mcp", boardPath, "codex", "chat", "turn"],
+                env: [],
+              },
+            ]
           : [];
         const session = await client.request("session/new", { cwd: dir, mcpServers });
         assert.ok(session.sessionId);
@@ -351,6 +358,7 @@ for (const route of [
               .map((r) => JSON.parse(r.data));
             assert.equal(proposals.length, 1);
             assert.equal(proposals[0].state, "pending");
+            assert.equal(proposals[0].messageId, "turn");
             assert.equal(cards[0].questions[0].topic, true);
             assert.equal(cards[0].questions[0].resolved, false);
             assert.equal(proposals[0].questions[0].resolved, true);

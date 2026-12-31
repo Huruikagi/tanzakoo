@@ -72,6 +72,13 @@ fn does_not_offer_desktop_management_or_unapproved_agents() {
     assert!(!permitted(&BoardAction::ConfigureAgent {
         config: agent::default_config("codex")
     }));
+    assert!(!permitted(&BoardAction::ConfigureAutoCommit {
+        cards: true
+    }));
+    assert!(!permitted(&BoardAction::AutoCommitProposals {
+        message_id: "turn".into(),
+        ids: vec!["proposal".into()]
+    }));
     assert!(!permitted(&BoardAction::UpdateProject {
         name: "x".into(),
         memory: "".into(),

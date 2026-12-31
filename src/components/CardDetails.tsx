@@ -25,7 +25,7 @@ import { columns, useWorkspace } from "@/lib/workspace";
 import type { Card } from "@/bindings/Card";
 import { Markdown } from "./Markdown";
 import { MarkdownEditor } from "./MarkdownEditor";
-import { ProposalCard, Proposals } from "./Proposals";
+import { cardProposalFields, ProposalCard, Proposals } from "./Proposals";
 import { editDraft } from "@/lib/draft";
 import { CardBacklinks } from "./CardBacklinks";
 import { CardQuestions } from "./CardQuestions";
@@ -307,19 +307,7 @@ function Details({ card }: { card: Card }) {
             <ProposalCard
               key={p.id}
               reason={p.reason}
-              fields={[
-                { label: t("タイトル"), before: p.beforeTitle, after: p.title },
-                { label: t("本文"), before: p.beforeBody, after: p.body },
-                ...(p.questions.length || p.beforeQuestions.length
-                  ? [
-                      {
-                        label: t("未決事項"),
-                        before: questionSummary(p.beforeQuestions),
-                        after: questionSummary(p.questions),
-                      },
-                    ]
-                  : []),
-              ]}
+              fields={cardProposalFields(p)}
               after={
                 <>
                   <h4>{p.title}</h4>

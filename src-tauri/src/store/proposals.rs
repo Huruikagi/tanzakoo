@@ -1,6 +1,18 @@
 use super::*;
 
+pub(super) fn auto_commit_cards(db: &Connection) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM records WHERE kind='autoCommit' AND id='cards' AND data='true')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 impl Store {
+    pub fn configure_auto_commit(&self, cards: bool) -> Result<()> {
+        put(&self.connect()?, "autoCommit", "cards", &cards)
+    }
+
     pub fn propose(
         &self,
         card_id: &str,
@@ -66,6 +78,7 @@ impl Store {
         }
         let p = Proposal {
             id: id(&tx)?,
+            message_id: self.proposal_message_id.clone(),
             card_id: card_id.into(),
             base_revision: revision,
             before_title: card.title,
@@ -85,28 +98,47 @@ impl Store {
     pub fn resolve(&self, id: &str, apply: bool) -> Result<()> {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        resolve_proposal(&tx, id, apply)?;
+        resolve_proposal(&tx, id, apply, None)?;
         tx.commit()?;
         Ok(())
     }
     /// Apply exactly the proposals the user saw, atomically. A replaced or stale proposal
     /// rolls back the entire batch, including cards processed earlier in the request.
     pub fn apply_proposals(&self, ids: &[String]) -> Result<()> {
+        self.apply_batch(ids, None)
+    }
+
+    pub fn auto_commit_proposals(&self, message_id: &str, ids: &[String]) -> Result<()> {
+        self.apply_batch(ids, Some(message_id))
+    }
+
+    fn apply_batch(&self, ids: &[String], auto_turn: Option<&str>) -> Result<()> {
         if ids.is_empty() {
             return Err(invalid("承認する提案を指定してください。"));
         }
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if auto_turn.is_some() && !auto_commit_cards(&tx)? {
+            return Err(invalid("オートコミットはオフです。"));
+        }
         for id in ids {
-            resolve_proposal(&tx, id, true)?;
+            resolve_proposal(&tx, id, true, auto_turn)?;
         }
         tx.commit()?;
         Ok(())
     }
 }
 
-fn resolve_proposal(tx: &rusqlite::Transaction<'_>, id: &str, apply: bool) -> Result<()> {
+fn resolve_proposal(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    apply: bool,
+    auto_turn: Option<&str>,
+) -> Result<()> {
     let mut p: Proposal = get(tx, "proposal", id)?;
+    if auto_turn.is_some() && p.message_id.as_deref() != auto_turn {
+        return Err(invalid("この応答で作成された提案ではありません。"));
+    }
     if p.state == "superseded" {
         return Err(invalid(
             "この提案は新しい提案に置き換わっています。最新の提案を確認してください。",
@@ -129,7 +161,14 @@ fn resolve_proposal(tx: &rusqlite::Transaction<'_>, id: &str, apply: bool) -> Re
         card.updated_at = now();
         put(tx, "card", &card.id, &card)?;
     }
-    p.state = if apply { "applied" } else { "rejected" }.into();
+    p.state = if auto_turn.is_some() {
+        "autoApplied"
+    } else if apply {
+        "applied"
+    } else {
+        "rejected"
+    }
+    .into();
     put(tx, "proposal", id, &p)?;
     Ok(())
 }

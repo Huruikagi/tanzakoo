@@ -104,7 +104,7 @@ it.each([false, true])(
     let finish!: () => void;
     vi.mocked(api.send).mockReturnValue(
       new Promise((resolve) => {
-        finish = resolve;
+        finish = () => resolve("turn");
       }),
     );
     vi.mocked(api.snapshot).mockResolvedValue(snapshot);

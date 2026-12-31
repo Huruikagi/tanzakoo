@@ -15,7 +15,7 @@ pub(crate) async fn send_prompt(
     ui_language: Option<language::Language>,
     state: State<'_, AppState>,
     app: tauri::AppHandle,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let event_app = app.clone();
     let emit: agent::Emit = Arc::new(move |event| {
         let _ = event_app.emit("agent-event", event);
@@ -54,7 +54,7 @@ pub(crate) fn start_prompt(
     prompt: Prompt,
     emit: agent::Emit,
     mobile_agent: Option<&str>,
-) -> Result<impl Future<Output = Result<(), String>> + Send + 'static + use<>, String> {
+) -> Result<impl Future<Output = Result<Option<String>, String>> + Send + 'static + use<>, String> {
     let Prompt {
         project_id,
         conversation_id,
@@ -151,7 +151,8 @@ pub(crate) fn start_prompt(
             )
             .await;
         });
-        result.map(|_| ())
+        // Only a saved, normally completed turn can trigger desktop auto-commit.
+        result.map(|_| succeeded.then_some(message.id))
     })
 }
 

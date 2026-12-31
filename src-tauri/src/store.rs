@@ -64,6 +64,7 @@ mod system_message_tests {
 #[derive(Clone)]
 pub struct Store {
     path: PathBuf,
+    proposal_message_id: Option<String>,
 }
 
 fn now() -> f64 {
@@ -120,9 +121,16 @@ fn id(db: &Connection) -> Result<String> {
 }
 
 impl Store {
+    /// Bound by the host when starting the MCP server, never by tool arguments.
+    pub fn for_proposals_from(mut self, message_id: Option<String>) -> Self {
+        self.proposal_message_id = message_id;
+        self
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let store = Self {
             path: path.as_ref().to_owned(),
+            proposal_message_id: None,
         };
         let db = store.connect()?;
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(kind,id)); PRAGMA user_version=1;")?;
@@ -152,6 +160,7 @@ impl Store {
         let mut chat_settings: std::collections::BTreeMap<String, ChatSettings> =
             keyed(&tx, "chatSettings")?.into_iter().collect();
         let snapshot = Snapshot {
+            auto_commit_cards: proposals::auto_commit_cards(&tx)?,
             external_agents_available: crate::external_agents::available(),
             personal_claude_available: crate::external_agents::personal_available(),
             project: get(&tx, "project", "current")?,

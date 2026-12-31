@@ -8,6 +8,7 @@ import type { Snapshot } from "@/bindings/Snapshot";
 import { Markdown } from "./Markdown";
 import { DiscussionNotice } from "./DiscussionNotice";
 import { QuestionChoices } from "./QuestionChoices";
+import { AutoCommitNotice } from "./AutoCommit";
 
 export const ChatHistory = memo(function ChatHistory({
   snapshot,
@@ -22,21 +23,25 @@ export const ChatHistory = memo(function ChatHistory({
 }) {
   useTranslation();
   const messages = snapshot.messages.filter((m) => m.conversationId === conversation);
-  // Keep completed question batches next to their originating turn in history.
+  // Display turn results after the last message, even if there was no assistant text.
+  const turnEnds = new Map<string, string>();
   const questionsByMessage = new Map<string, typeof snapshot.questions>();
+  const commitsByMessage = new Map<string, typeof snapshot.proposals>();
   let turnId: string | undefined;
-  messages.forEach((message, index) => {
+  for (const message of messages) {
     if (message.role === "user") turnId = message.id;
-    if (!messages[index + 1] || messages[index + 1]?.role === "user") {
-      questionsByMessage.set(
-        message.id,
-        snapshot.questions.filter(
-          (q) =>
-            q.conversationId === conversation && q.messageId === turnId && q.state !== "pending",
-        ),
-      );
-    }
-  });
+    if (turnId) turnEnds.set(turnId, message.id);
+  }
+  for (const p of snapshot.proposals) {
+    if (p.state !== "autoApplied" || !p.messageId) continue;
+    const end = turnEnds.get(p.messageId);
+    if (end) commitsByMessage.set(end, [...(commitsByMessage.get(end) ?? []), p]);
+  }
+  for (const q of snapshot.questions) {
+    if (q.state === "pending" || q.conversationId !== conversation) continue;
+    const end = turnEnds.get(q.messageId);
+    if (end) questionsByMessage.set(end, [...(questionsByMessage.get(end) ?? []), q]);
+  }
 
   return (
     <>
@@ -74,6 +79,9 @@ export const ChatHistory = memo(function ChatHistory({
             .map((d) => (
               <DiscussionNotice key={d.id} discussion={d} />
             ))}
+          {!!commitsByMessage.get(m.id)?.length && (
+            <AutoCommitNotice proposals={commitsByMessage.get(m.id)!} />
+          )}
           {!!questionsByMessage.get(m.id)?.length && (
             <QuestionChoices
               key={`${snapshot.project.id}:${questionsByMessage.get(m.id)![0]!.messageId}`}

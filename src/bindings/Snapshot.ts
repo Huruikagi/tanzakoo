@@ -21,4 +21,4 @@ externalChatSettings: { [key in string]: ChatSettings }, externalConnectionCheck
 /**
  * Agents the user has agreed to send project content to. App-wide, not per project.
  */
-consents: Array<string>, };
+consents: Array<string>, autoCommitCards: boolean, };

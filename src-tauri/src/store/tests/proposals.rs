@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn auto_commit_is_opt_in_scoped_to_new_proposals_and_persistent() {
+    let f = Fixture::new();
+    let store = &f.store;
+    let old_card = store.create_card("以前".into(), "".into(), "user").unwrap();
+    let card = store.create_card("新規".into(), "".into(), "user").unwrap();
+    let propose = |db: &Store, card: &Card| {
+        db.propose(
+            &card.id,
+            1,
+            card.title.clone(),
+            "変更".into(),
+            "理由".into(),
+        )
+        .unwrap()
+    };
+    let old = propose(store, &old_card);
+    let current = store.clone().for_proposals_from(Some("turn".into()));
+    let retry = propose(&current, &old_card);
+    assert_eq!(retry.id, old.id);
+    assert!(retry.message_id.is_none());
+    let new = propose(&current, &card);
+    let ids = std::slice::from_ref(&new.id);
+    assert!(!store.snapshot().unwrap().auto_commit_cards);
+    assert!(store.auto_commit_proposals("turn", ids).is_err());
+    store.configure_auto_commit(true).unwrap();
+    let reopened = Store::open(store.path()).unwrap();
+    assert!(reopened.snapshot().unwrap().auto_commit_cards);
+    assert!(!Fixture::new().store.snapshot().unwrap().auto_commit_cards);
+    assert!(reopened.auto_commit_proposals("other", ids).is_err());
+    assert!(
+        reopened
+            .auto_commit_proposals("turn", &[new.id.clone(), old.id])
+            .is_err()
+    );
+    reopened.auto_commit_proposals("turn", ids).unwrap();
+    assert!(reopened.auto_commit_proposals("turn", ids).is_err());
+    reopened.configure_auto_commit(false).unwrap();
+    let saved = store.snapshot().unwrap();
+    assert!(!saved.auto_commit_cards);
+    assert_eq!(saved.cards[0].revision, 1);
+    assert_eq!(saved.cards[1].revision, 2);
+    assert_eq!(saved.cards[1].body, "変更");
+    assert_eq!(saved.proposals[0].state, "pending");
+    assert_eq!(saved.proposals[1].state, "autoApplied");
+    assert_eq!(saved.proposals[1].message_id.as_deref(), Some("turn"));
+}
+
+#[test]
 fn batch_approval_is_atomic_and_survives_reopen() {
     for conflict in [
         "none",
