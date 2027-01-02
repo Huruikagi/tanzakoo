@@ -134,6 +134,48 @@ it.each([false, true])(
     }
   },
 );
+it.each([false, true])(
+  "auto-commits a new memory suggestion unless edited during the turn (editing: %s)",
+  async (editing) => {
+    const user = userEvent.setup();
+    const { snapshot } = useWorkspace.getState();
+    const proposal = { ...snapshot.memoryProposals[0], messageId: "turn" };
+    const base = { ...snapshot, autoCommitEnabled: true, memoryProposals: [] };
+    useWorkspace.setState({ snapshot: base });
+    vi.mocked(api.snapshot).mockResolvedValue({ ...base, memoryProposals: [proposal] });
+    vi.mocked(api.action).mockResolvedValue({
+      ...base,
+      project: { ...snapshot.project, revision: 2, memory: proposal.memory },
+      memoryProposals: [{ ...proposal, state: "autoApplied" }],
+    });
+    let finish!: () => void;
+    vi.mocked(api.send).mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => resolve("turn");
+      }),
+    );
+    render(<Projects />);
+    await user.click(screen.getByRole("button", { name: "プロジェクトメモリ" }));
+    expect(screen.getByText(/オートコミットがオン/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "カードから変更を提案" }));
+    const editor = screen.getByLabelText("プロジェクトメモリ本文");
+    if (editing) await user.type(editor, "の予定");
+    await act(async () => finish());
+    if (editing) {
+      expect(api.action).not.toHaveBeenCalled();
+      expect(editor).toHaveValue("個人用の予定");
+      expect(screen.getByLabelText("メモリの差分")).toBeVisible();
+    } else {
+      expect(api.action).toHaveBeenCalledExactlyOnceWith(
+        { type: "autoCommitProposals", ids: [], memoryId: "p", messageId: "turn" },
+        "a",
+      );
+      expect(editor).toHaveValue(proposal.memory);
+      expect(screen.getByText("プロジェクトメモリに変更を自動適用しました")).toBeVisible();
+      expect(screen.queryByText("新しい変更提案はありません。")).not.toBeInTheDocument();
+    }
+  },
+);
 it("explains missing consent and opens the chat without sending", async () => {
   const user = userEvent.setup();
   useWorkspace.setState(({ snapshot }) => ({ snapshot: { ...snapshot, consents: [] } }));

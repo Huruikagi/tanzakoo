@@ -41,7 +41,7 @@ export const agentUnavailable = (snapshot: Snapshot, agent: string) =>
   (agent !== "codex" && !(snapshot.externalAgentsAvailable && externalAgent(agent))) ||
   snapshot.agents.some((a) => a.id === agent && a.command === CLAUDE_UNAVAILABLE);
 export const emptySnapshot: Snapshot = {
-  autoCommitCards: false,
+  autoCommitEnabled: false,
   externalAgentsAvailable: false,
   personalClaudeAvailable: false,
   materials: [],

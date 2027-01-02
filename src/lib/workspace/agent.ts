@@ -1,6 +1,6 @@
 import { t } from "@/lib/i18n";
 import { api, agentUnavailable } from "../api";
-import { proposalBlockReason } from "../proposals";
+import { autoCommitMemoryId, proposalBlockReason } from "../proposals";
 import type { WorkspaceSlice, Busy, Permission } from "./types";
 const BROADEN_TOPICS_PROMPT =
   "話題を広げてください。既存カードとプロジェクトの前提を見て、新しい切り口の候補を3〜5枚ほど追加してください。既存カードやメモリの変更・移動は不要です。";
@@ -105,7 +105,7 @@ export const createAgentSlice: WorkspaceSlice<
       });
       return false;
     }
-    const { autoCommitCards, project } = get().snapshot;
+    const { autoCommitEnabled, project } = get().snapshot;
     // Lock before creating the first conversation to prevent duplicate sends on double click.
     set({
       busy: { kind: "chat", conversation: get().conversation },
@@ -140,8 +140,8 @@ export const createAgentSlice: WorkspaceSlice<
       const { snapshot, drafts, error } = get();
       if (
         completedTurn &&
-        autoCommitCards &&
-        snapshot.autoCommitCards &&
+        autoCommitEnabled &&
+        snapshot.autoCommitEnabled &&
         snapshot.project.id === project.id &&
         !error
       ) {
@@ -157,8 +157,9 @@ export const createAgentSlice: WorkspaceSlice<
               ),
           )
           .map((p) => p.id);
-        if (ids.length) {
-          await get().act({ type: "autoCommitProposals", messageId: completedTurn, ids });
+        const memoryId = autoCommitMemoryId(get(), completedTurn);
+        if (ids.length || memoryId) {
+          await get().act({ type: "autoCommitProposals", messageId: completedTurn, ids, memoryId });
         }
       }
       set({ busy: null, stream: "", activity: "", permissions: [] });

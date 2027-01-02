@@ -160,7 +160,7 @@ impl Store {
         let mut chat_settings: std::collections::BTreeMap<String, ChatSettings> =
             keyed(&tx, "chatSettings")?.into_iter().collect();
         let snapshot = Snapshot {
-            auto_commit_cards: proposals::auto_commit_cards(&tx)?,
+            auto_commit_enabled: proposals::auto_commit_enabled(&tx)?,
             external_agents_available: crate::external_agents::available(),
             personal_claude_available: crate::external_agents::personal_available(),
             project: get(&tx, "project", "current")?,

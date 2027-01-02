@@ -23,29 +23,76 @@ fn auto_commit_is_opt_in_scoped_to_new_proposals_and_persistent() {
     assert!(retry.message_id.is_none());
     let new = propose(&current, &card);
     let ids = std::slice::from_ref(&new.id);
-    assert!(!store.snapshot().unwrap().auto_commit_cards);
-    assert!(store.auto_commit_proposals("turn", ids).is_err());
+    assert!(!store.snapshot().unwrap().auto_commit_enabled);
+    assert!(store.auto_commit_proposals("turn", ids, None).is_err());
     store.configure_auto_commit(true).unwrap();
     let reopened = Store::open(store.path()).unwrap();
-    assert!(reopened.snapshot().unwrap().auto_commit_cards);
-    assert!(!Fixture::new().store.snapshot().unwrap().auto_commit_cards);
-    assert!(reopened.auto_commit_proposals("other", ids).is_err());
+    assert!(reopened.snapshot().unwrap().auto_commit_enabled);
+    assert!(!Fixture::new().store.snapshot().unwrap().auto_commit_enabled);
+    assert!(reopened.auto_commit_proposals("other", ids, None).is_err());
     assert!(
         reopened
-            .auto_commit_proposals("turn", &[new.id.clone(), old.id])
+            .auto_commit_proposals("turn", &[new.id.clone(), old.id], None)
             .is_err()
     );
-    reopened.auto_commit_proposals("turn", ids).unwrap();
-    assert!(reopened.auto_commit_proposals("turn", ids).is_err());
+    reopened.auto_commit_proposals("turn", ids, None).unwrap();
+    assert!(reopened.auto_commit_proposals("turn", ids, None).is_err());
     reopened.configure_auto_commit(false).unwrap();
     let saved = store.snapshot().unwrap();
-    assert!(!saved.auto_commit_cards);
+    assert!(!saved.auto_commit_enabled);
     assert_eq!(saved.cards[0].revision, 1);
     assert_eq!(saved.cards[1].revision, 2);
     assert_eq!(saved.cards[1].body, "変更");
     assert_eq!(saved.proposals[0].state, "pending");
     assert_eq!(saved.proposals[1].state, "autoApplied");
     assert_eq!(saved.proposals[1].message_id.as_deref(), Some("turn"));
+}
+
+#[test]
+fn auto_commit_protects_memory_and_rolls_back_cards_on_conflict() {
+    for case in ["ok", "off", "previous", "competing", "stale", "rejected"] {
+        let f = Fixture::new();
+        let store = f.store.clone().for_proposals_from(Some("turn".into()));
+        store.configure_auto_commit(case != "off").unwrap();
+        let card = store.create_card("通知".into(), "".into(), "user").unwrap();
+        let change = store
+            .propose(&card.id, 1, card.title, "朝".into(), "理由".into())
+            .unwrap();
+        if case == "previous" {
+            f.store
+                .propose_memory(1, "個人用".into(), "前回".into())
+                .unwrap();
+        }
+        let memory = store
+            .propose_memory(1, "個人用".into(), "理由".into())
+            .unwrap();
+        match case {
+            "competing" => {
+                store
+                    .propose_memory(1, "家族用".into(), "別案".into())
+                    .unwrap();
+            }
+            "stale" => store
+                .update_project("名前".into(), "手動".into(), 1)
+                .unwrap(),
+            "rejected" => store.resolve_memory(&memory.id, false).unwrap(),
+            _ => {}
+        }
+        let before = serde_json::to_value(store.snapshot().unwrap()).unwrap();
+        let result = store.auto_commit_proposals("turn", &[change.id], Some(&memory.id));
+        let saved = Store::open(store.path()).unwrap().snapshot().unwrap();
+        if case == "ok" {
+            result.unwrap();
+            assert_eq!(saved.cards[0].body, "朝");
+            assert_eq!(saved.project.memory, "個人用");
+            assert_eq!(saved.project.revision, 2);
+            assert_eq!(saved.memory_proposals[0].state, "autoApplied");
+            assert_eq!(saved.proposals[0].state, "autoApplied");
+        } else {
+            assert!(result.is_err(), "{case}");
+            assert_eq!(serde_json::to_value(saved).unwrap(), before, "{case}");
+        }
+    }
 }
 
 #[test]

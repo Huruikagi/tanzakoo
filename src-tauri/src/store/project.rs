@@ -48,6 +48,7 @@ impl Store {
         }
         let p = MemoryProposal {
             id: id(&tx)?,
+            message_id: self.proposal_message_id.clone(),
             base_revision: revision,
             before_memory: project.memory,
             memory,
@@ -61,24 +62,57 @@ impl Store {
     pub fn resolve_memory(&self, id: &str, apply: bool) -> Result<()> {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let mut p: MemoryProposal = get(&tx, "memoryProposal", id)?;
-        if p.state != "pending" {
-            return Err(invalid("この提案は処理済みです。"));
-        }
-        if apply {
-            let mut project: Project = get(&tx, "project", "current")?;
-            if project.revision != p.base_revision {
-                return Err(invalid(
-                    "提案後にメモリが変わっています。再提案を依頼してください。",
-                ));
-            }
-            project.memory = p.memory.clone();
-            project.revision += 1;
-            put(&tx, "project", "current", &project)?;
-        }
-        p.state = if apply { "applied" } else { "rejected" }.into();
-        put(&tx, "memoryProposal", id, &p)?;
+        resolve_memory_proposal(&tx, id, apply, None)?;
         tx.commit()?;
         Ok(())
     }
+}
+
+pub(super) fn resolve_memory_proposal(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    apply: bool,
+    auto_turn: Option<&str>,
+) -> Result<()> {
+    let mut p: MemoryProposal = get(tx, "memoryProposal", id)?;
+    if auto_turn.is_some() && p.message_id.as_deref() != auto_turn {
+        return Err(invalid("この応答で作成された提案ではありません。"));
+    }
+    if p.state != "pending" {
+        return Err(invalid("この提案は処理済みです。"));
+    }
+    if apply {
+        let mut project: Project = get(tx, "project", "current")?;
+        if project.revision != p.base_revision {
+            return Err(invalid(
+                "提案後にメモリが変わっています。再提案を依頼してください。",
+            ));
+        }
+        if auto_turn.is_some()
+            && list::<MemoryProposal>(tx, "memoryProposal")?
+                .iter()
+                .any(|other| {
+                    other.state == "pending"
+                        && other.message_id == p.message_id
+                        && other.base_revision == p.base_revision
+                        && other.id != p.id
+                })
+        {
+            return Err(invalid(
+                "メモリの提案が複数あります。内容を確認してください。",
+            ));
+        }
+        project.memory = p.memory.clone();
+        project.revision += 1;
+        put(tx, "project", "current", &project)?;
+    }
+    p.state = if auto_turn.is_some() {
+        "autoApplied"
+    } else if apply {
+        "applied"
+    } else {
+        "rejected"
+    }
+    .into();
+    put(tx, "memoryProposal", id, &p)
 }

@@ -30,13 +30,15 @@ pub(crate) async fn board_action(
             BoardAction::UpdateCard { card } => store.update_card(card).map(|_| ()),
             BoardAction::ResolveProposal { id, apply } => store.resolve(&id, apply),
             BoardAction::ApplyProposals { ids } => store.apply_proposals(&ids),
-            BoardAction::ConfigureAutoCommit { cards } => {
+            BoardAction::ConfigureAutoCommit { enabled } => {
                 runtime.ensure_idle()?;
-                store.configure_auto_commit(cards)
+                store.configure_auto_commit(enabled)
             }
-            BoardAction::AutoCommitProposals { message_id, ids } => {
-                store.auto_commit_proposals(&message_id, &ids)
-            }
+            BoardAction::AutoCommitProposals {
+                message_id,
+                ids,
+                memory_id,
+            } => store.auto_commit_proposals(&message_id, &ids, memory_id.as_deref()),
             BoardAction::ResolveDiscussion { id, action } => store.resolve_discussion(&id, action),
             BoardAction::NewConversation { agent } => store.create_conversation(&agent).map(|_| ()),
             BoardAction::ConfigureAgent { config } => {

@@ -269,6 +269,9 @@ pub struct ProjectSummary {
 #[ts(export, export_to = "../../src/bindings/")]
 pub struct MemoryProposal {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub message_id: Option<String>,
     pub base_revision: u32,
     pub before_memory: String,
     pub memory: String,
@@ -306,7 +309,7 @@ pub struct Snapshot {
     /// Agents the user has agreed to send project content to. App-wide, not per project.
     pub consents: Vec<String>,
     #[serde(default)]
-    pub auto_commit_cards: bool,
+    pub auto_commit_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
@@ -375,11 +378,12 @@ pub enum BoardAction {
         settings: ChatSettings,
     },
     ConfigureAutoCommit {
-        cards: bool,
+        enabled: bool,
     },
     AutoCommitProposals {
         message_id: String,
         ids: Vec<String>,
+        memory_id: Option<String>,
     },
 }
 

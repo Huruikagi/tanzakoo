@@ -8,4 +8,4 @@ export type BoardAction = { "type": "updateProject", name: string, memory: strin
 /**
  * `codex`, or an external CLI id.
  */
-agent: string, settings: ChatSettings, } | { "type": "configureAutoCommit", cards: boolean, } | { "type": "autoCommitProposals", messageId: string, ids: Array<string>, };
+agent: string, settings: ChatSettings, } | { "type": "configureAutoCommit", enabled: boolean, } | { "type": "autoCommitProposals", messageId: string, ids: Array<string>, memoryId: string | null, };

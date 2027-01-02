@@ -10,6 +10,37 @@ struct Fixture {
 static NEXT_FIXTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[tokio::test]
+async fn memory_proposals_are_bound_to_the_host_turn_and_wait_for_desktop_auto_commit() {
+    let f = Fixture::new();
+    let c = f.store.create_conversation("codex").unwrap();
+    let m = f
+        .store
+        .append_message(&c.id, "user", "前提を記録".into(), vec![])
+        .unwrap();
+    f.store.configure_auto_commit(true).unwrap();
+    let mut mcp = Mcp::start(&f.store, Some((&c.id, &m.id))).await;
+    let response = mcp
+        .request(
+            json!({"jsonrpc":"2.0", "id":2, "method":"tools/call", "params":{
+                "name":"propose_memory_change",
+                "arguments":{"base_revision":1,"memory":"個人用","reason":"合意"}
+            }}),
+        )
+        .await;
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    mcp.stop().await;
+    let pending = f.store.snapshot().unwrap();
+    let proposal = &pending.memory_proposals[0];
+    assert_eq!(proposal.message_id.as_ref(), Some(&m.id));
+    assert_eq!(proposal.state, "pending");
+    assert!(pending.project.memory.is_empty());
+    f.store
+        .auto_commit_proposals(&m.id, &[], Some(&proposal.id))
+        .unwrap();
+    assert_eq!(f.store.project().unwrap().memory, "個人用");
+}
+
+#[tokio::test]
 async fn the_topic_can_itself_be_an_open_question() {
     let f = Fixture::new();
     let mut mcp = Mcp::start(&f.store, None).await;

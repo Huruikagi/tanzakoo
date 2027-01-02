@@ -2,7 +2,7 @@ import { t } from "@/lib/i18n";
 import { api } from "../api";
 import type { WorkspaceSlice } from "./types";
 import type { Card } from "@/bindings/Card";
-import { proposalBlockReason } from "../proposals";
+import { autoCommitMemoryId, proposalBlockReason } from "../proposals";
 import { cardChanged } from "../card-questions";
 import { serialized, snapshotUpdate } from "./snapshot";
 import { launchKey } from "./connections";
@@ -78,6 +78,17 @@ export const createBoardSlice: WorkspaceSlice<
           const state = get();
           if (state.snapshot.project.id !== projectId)
             throw new Error(t("プロジェクトが変わっています。"));
+          if (
+            action.type === "autoCommitProposals" &&
+            action.memoryId &&
+            autoCommitMemoryId(state, action.messageId) !== action.memoryId
+          ) {
+            throw new Error(
+              state.projectDrafts[projectId]
+                ? t("未保存の編集があります")
+                : t("提案が更新されています。最新の提案を確認してください。"),
+            );
+          }
           for (const id of action.ids) {
             const proposal = state.snapshot.proposals.find(
               (p) => p.id === id && p.state === "pending",

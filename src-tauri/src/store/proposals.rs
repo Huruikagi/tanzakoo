@@ -1,6 +1,7 @@
 use super::*;
 
-pub(super) fn auto_commit_cards(db: &Connection) -> Result<bool> {
+// Keep the original "cards" key so existing projects retain their switch setting.
+pub(super) fn auto_commit_enabled(db: &Connection) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM records WHERE kind='autoCommit' AND id='cards' AND data='true')",
         [],
@@ -9,8 +10,8 @@ pub(super) fn auto_commit_cards(db: &Connection) -> Result<bool> {
 }
 
 impl Store {
-    pub fn configure_auto_commit(&self, cards: bool) -> Result<()> {
-        put(&self.connect()?, "autoCommit", "cards", &cards)
+    pub fn configure_auto_commit(&self, enabled: bool) -> Result<()> {
+        put(&self.connect()?, "autoCommit", "cards", &enabled)
     }
 
     pub fn propose(
@@ -105,24 +106,37 @@ impl Store {
     /// Apply exactly the proposals the user saw, atomically. A replaced or stale proposal
     /// rolls back the entire batch, including cards processed earlier in the request.
     pub fn apply_proposals(&self, ids: &[String]) -> Result<()> {
-        self.apply_batch(ids, None)
+        self.apply_batch(ids, None, None)
     }
 
-    pub fn auto_commit_proposals(&self, message_id: &str, ids: &[String]) -> Result<()> {
-        self.apply_batch(ids, Some(message_id))
+    pub fn auto_commit_proposals(
+        &self,
+        message_id: &str,
+        ids: &[String],
+        memory_id: Option<&str>,
+    ) -> Result<()> {
+        self.apply_batch(ids, Some(message_id), memory_id)
     }
 
-    fn apply_batch(&self, ids: &[String], auto_turn: Option<&str>) -> Result<()> {
-        if ids.is_empty() {
+    fn apply_batch(
+        &self,
+        ids: &[String],
+        auto_turn: Option<&str>,
+        memory_id: Option<&str>,
+    ) -> Result<()> {
+        if ids.is_empty() && memory_id.is_none() {
             return Err(invalid("承認する提案を指定してください。"));
         }
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if auto_turn.is_some() && !auto_commit_cards(&tx)? {
+        if auto_turn.is_some() && !auto_commit_enabled(&tx)? {
             return Err(invalid("オートコミットはオフです。"));
         }
         for id in ids {
             resolve_proposal(&tx, id, true, auto_turn)?;
+        }
+        if let Some(id) = memory_id {
+            project::resolve_memory_proposal(&tx, id, true, auto_turn)?;
         }
         tx.commit()?;
         Ok(())

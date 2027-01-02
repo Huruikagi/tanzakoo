@@ -197,7 +197,7 @@ impl BoardTools {
         ))
     }
     #[tool(
-        description = "Propose a complete replacement Markdown project memory at its current revision. Remains pending until USER approval in the UI. Never applies changes. Preserve relevant existing memory; explain the reason."
+        description = "Propose a complete replacement Markdown project memory at its current revision. Submit one proposal per turn. The tool never applies changes. Tanzakoo may apply the proposal after a successful turn if the user enabled auto-commit. Preserve relevant existing memory; explain the reason."
     )]
     fn propose_memory_change(&self, Parameters(p): Parameters<MemoryChange>) -> CallToolResult {
         response(

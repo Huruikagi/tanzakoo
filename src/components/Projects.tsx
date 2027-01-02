@@ -196,6 +196,8 @@ function ProjectMemory() {
     if (!hasCards) return t("ボードにカードを追加すると利用できます。");
     if (dirty) return t("依頼する前に、下書きを保存するか取り消してください。");
     if (busy) return t("AIの処理が終わってから依頼できます。");
+    if (snapshot.autoCommitEnabled)
+      return t("オートコミットがオンです。応答完了時にメモリの変更を自動適用します。");
     return t("現在のチャットでAIに依頼します。適用するまでメモリは変わりません。");
   }
   async function suggestMemory() {
@@ -215,12 +217,18 @@ function ProjectMemory() {
       setRequest({ message: latest.chatError ?? latest.error ?? t("操作に失敗しました。") });
       return;
     }
-    const previousIds = new Set(proposals.map((p) => p.id));
-    const added = latest.snapshot.memoryProposals.some(
-      (p) => p.state === "pending" && !previousIds.has(p.id),
-    );
-    setRequest(added ? null : { message: t("新しい変更提案はありません。") });
-    if (added && !latest.projectDrafts[project.id])
+    const previousIds = new Set(snapshot.memoryProposals.map((p) => p.id));
+    const added = latest.snapshot.memoryProposals.filter((p) => !previousIds.has(p.id));
+    if (added.some((p) => p.state === "autoApplied")) {
+      setRequest({ message: t("プロジェクトメモリに変更を自動適用しました") });
+      return;
+    }
+    const pending = added.filter((p) => p.state === "pending");
+    if (!pending.length) setRequest({ message: t("新しい変更提案はありません。") });
+    else if (snapshot.autoCommitEnabled && pending.length > 1)
+      setRequest({ message: t("メモリの提案が複数あります。内容を確認してください。") });
+    else setRequest(null);
+    if (pending.length && !latest.projectDrafts[project.id])
       requestAnimationFrame(() => proposalsRef.current?.scrollIntoView({ block: "start" }));
   }
   async function save() {

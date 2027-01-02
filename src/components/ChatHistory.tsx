@@ -27,6 +27,7 @@ export const ChatHistory = memo(function ChatHistory({
   const turnEnds = new Map<string, string>();
   const questionsByMessage = new Map<string, typeof snapshot.questions>();
   const commitsByMessage = new Map<string, typeof snapshot.proposals>();
+  const memoryByMessage = new Map<string, (typeof snapshot.memoryProposals)[number]>();
   let turnId: string | undefined;
   for (const message of messages) {
     if (message.role === "user") turnId = message.id;
@@ -36,6 +37,11 @@ export const ChatHistory = memo(function ChatHistory({
     if (p.state !== "autoApplied" || !p.messageId) continue;
     const end = turnEnds.get(p.messageId);
     if (end) commitsByMessage.set(end, [...(commitsByMessage.get(end) ?? []), p]);
+  }
+  for (const p of snapshot.memoryProposals) {
+    if (p.state !== "autoApplied" || !p.messageId) continue;
+    const end = turnEnds.get(p.messageId);
+    if (end) memoryByMessage.set(end, p);
   }
   for (const q of snapshot.questions) {
     if (q.state === "pending" || q.conversationId !== conversation) continue;
@@ -79,8 +85,11 @@ export const ChatHistory = memo(function ChatHistory({
             .map((d) => (
               <DiscussionNotice key={d.id} discussion={d} />
             ))}
-          {!!commitsByMessage.get(m.id)?.length && (
-            <AutoCommitNotice proposals={commitsByMessage.get(m.id)!} />
+          {(commitsByMessage.has(m.id) || memoryByMessage.has(m.id)) && (
+            <AutoCommitNotice
+              proposals={commitsByMessage.get(m.id) ?? []}
+              memory={memoryByMessage.get(m.id)}
+            />
           )}
           {!!questionsByMessage.get(m.id)?.length && (
             <QuestionChoices

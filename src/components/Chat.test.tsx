@@ -439,15 +439,15 @@ it("enables auto-commit for the current project without approving existing propo
   const snapshot = proposalSnapshot();
   useWorkspace.setState({ snapshot });
   vi.mocked(api.action)
-    .mockResolvedValueOnce({ ...snapshot, autoCommitCards: true })
+    .mockResolvedValueOnce({ ...snapshot, autoCommitEnabled: true })
     .mockResolvedValueOnce(snapshot);
   render(<Chat />);
   await user.click(screen.getByRole("button", { name: "オートコミット" }));
-  const item = screen.getByRole("menuitemcheckbox", { name: "カードの変更提案を自動適用" });
+  const item = screen.getByRole("menuitemcheckbox", { name: "カードとメモリを自動適用" });
   expect(item).not.toBeChecked();
   await user.click(item);
   expect(api.action).toHaveBeenCalledExactlyOnceWith(
-    { type: "configureAutoCommit", cards: true },
+    { type: "configureAutoCommit", enabled: true },
     "a",
   );
   const button = screen.getByRole("button", { name: "オートコミット ON" });
@@ -457,13 +457,13 @@ it("enables auto-commit for the current project without approving existing propo
   act(() => useWorkspace.setState({ busy: null }));
   await user.click(button);
   await user.click(screen.getByRole("menuitemcheckbox"));
-  expect(api.action).toHaveBeenLastCalledWith({ type: "configureAutoCommit", cards: false }, "a");
+  expect(api.action).toHaveBeenLastCalledWith({ type: "configureAutoCommit", enabled: false }, "a");
   expect(screen.getByRole("button", { name: "オートコミット" })).toBeEnabled();
 });
 
 it("auto-commits only eligible proposals from the finished turn and keeps their diff in history", async () => {
   const user = userEvent.setup();
-  const base = { ...questionSnapshot(), questions: [], autoCommitCards: true };
+  const base = { ...questionSnapshot(), questions: [], autoCommitEnabled: true };
   const p = { ...proposalSnapshot().proposals[0]!, messageId: "m" };
   const snapshot = {
     ...base,
@@ -487,6 +487,7 @@ it("auto-commits only eligible proposals from the finished turn and keeps their 
     memoryProposals: [
       {
         id: "memory",
+        messageId: "m",
         baseRevision: 1,
         beforeMemory: "",
         memory: "提案",
@@ -503,6 +504,7 @@ it("auto-commits only eligible proposals from the finished turn and keeps their 
   vi.mocked(api.snapshot).mockResolvedValue(snapshot);
   vi.mocked(api.action).mockResolvedValue({
     ...snapshot,
+    memoryProposals: [{ ...snapshot.memoryProposals[0], state: "autoApplied" }],
     proposals: snapshot.proposals.map((proposal) =>
       proposal.id === p.id ? { ...p, state: "autoApplied" } : proposal,
     ),
@@ -512,16 +514,49 @@ it("auto-commits only eligible proposals from the finished turn and keeps their 
     await useWorkspace.getState().send("相談", "codex");
   });
   expect(api.action).toHaveBeenCalledExactlyOnceWith(
-    { type: "autoCommitProposals", messageId: "m", ids: [p.id] },
+    { type: "autoCommitProposals", messageId: "m", ids: [p.id], memoryId: "memory" },
     "a",
   );
   expect(useWorkspace.getState().drafts.editing?.body).toBe("下書き");
-  await user.click(screen.getByText("カード1件に変更を自動適用しました"));
+  await user.click(screen.getByText("カード1件とメモリに変更を自動適用しました"));
   expect(await screen.findByLabelText("本文の差分")).toHaveTextContent(p.body);
+  expect(screen.getByLabelText("メモリの差分")).toHaveTextContent("提案");
   const history = within(screen.getByLabelText("会話メッセージ"));
   await user.click(history.getByRole("button", { name: topic.title }));
   expect(useWorkspace.getState().selected).toBe(topic.id);
 });
+
+it.each(["old", "stale", "competing"])(
+  "leaves %s memory for review without blocking cards",
+  async (scenario) => {
+    const memory = {
+      id: "p",
+      messageId: scenario === "old" ? "previous" : "turn",
+      baseRevision: scenario === "stale" ? 0 : 1,
+      beforeMemory: "",
+      memory: "案",
+      reason: "理由",
+      state: "pending",
+    };
+    const snapshot = {
+      ...proposalSnapshot(),
+      consents: ["codex"],
+      autoCommitEnabled: true,
+      proposals: [{ ...proposalSnapshot().proposals[0], messageId: "turn" }],
+      memoryProposals:
+        scenario === "competing" ? [memory, { ...memory, id: "other", memory: "別案" }] : [memory],
+    };
+    useWorkspace.setState({ snapshot, conversation: "c" });
+    vi.mocked(api.send).mockResolvedValue("turn");
+    vi.mocked(api.snapshot).mockResolvedValue(snapshot);
+    vi.mocked(api.action).mockResolvedValue(snapshot);
+    await useWorkspace.getState().send("相談", "codex");
+    expect(api.action).toHaveBeenCalledExactlyOnceWith(
+      { type: "autoCommitProposals", messageId: "turn", ids: ["p-topic"], memoryId: null },
+      "a",
+    );
+  },
+);
 
 it.each(["disabled", "interrupted", "failed", "conflict"])(
   "handles auto-commit when %s",
@@ -529,7 +564,7 @@ it.each(["disabled", "interrupted", "failed", "conflict"])(
     const snapshot = {
       ...proposalSnapshot(),
       consents: ["codex"],
-      autoCommitCards: scenario !== "disabled",
+      autoCommitEnabled: scenario !== "disabled",
       proposals: proposalSnapshot().proposals.map((p) => ({ ...p, messageId: "turn" })),
     };
     useWorkspace.setState({ snapshot: { ...snapshot, proposals: [] }, conversation: "c" });
