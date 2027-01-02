@@ -13,7 +13,7 @@ use windows::{
             RegCreateKeyExW, RegSetValueExW,
         },
     },
-    core::{HRESULT, HSTRING, PCWSTR, PWSTR, w},
+    core::{HSTRING, PCWSTR, PWSTR, w},
 };
 
 fn app_id(app: &tauri::AppHandle) -> Result<String, String> {
@@ -75,7 +75,7 @@ pub async fn permission(
         Ok(setting) => setting,
         // The OS may not create the app's notification settings until its first toast.
         // Keep this distinct from both authorization granted and explicit OS denial.
-        Err(error) if error.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0) => {
+        Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => {
             return Ok(NotificationPermission::Unknown);
         }
         Err(error) => return Err(error.to_string()),

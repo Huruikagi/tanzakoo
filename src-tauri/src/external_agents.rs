@@ -1,6 +1,6 @@
 //! Optional, user-installed ACP executables. Credentials and installation stay with the CLI.
 use crate::model::AgentConfig;
-use agent_client_protocol::schema::v1::{McpServer, McpServerStdio};
+use agent_client_protocol::v1::schema::{McpServer, McpServerStdio};
 use std::path::{Path, PathBuf};
 
 pub const IDS: &[&str] = &[
@@ -142,7 +142,7 @@ pub fn validate(config: &AgentConfig) -> Result<(), String> {
 /// The adapter answers both a signed-out CLI and a subscription-only account with
 /// `authRequired`; only the latter carries a reason.
 pub fn claude_api_auth_error(error: &agent_client_protocol::Error) -> Option<&'static str> {
-    use agent_client_protocol::schema::v1::ErrorCode;
+    use agent_client_protocol::v1::schema::ErrorCode;
     (error.code == ErrorCode::AuthRequired).then(|| {
         match error.data.as_ref().and_then(|d| d["reason"].as_str()) {
             Some("claude_subscription_not_supported") => CLAUDE_SUBSCRIPTION_REFUSED,
@@ -318,30 +318,15 @@ pub fn relay(args: &[String]) -> Result<i32, String> {
 
 #[cfg(windows)]
 fn contain_relay() -> windows::core::Result<()> {
-    use windows::Win32::System::{
-        JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
-        },
-        Threading::GetCurrentProcess,
-    };
+    use windows::Win32::System::Threading::GetCurrentProcess;
     // Assign the launcher itself BEFORE spawning. Descendants inherit membership,
     // including npm/PowerShell wrappers. The ACP library kills only its immediate
     // child on Windows; closing this process's last job handle then kills the tree.
-    // Deliberately retain the raw handle until process exit (main calls exit).
-    unsafe {
-        let job = CreateJobObjectW(None, None)?;
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(
-            job,
-            JobObjectExtendedLimitInformation,
-            &limits as *const _ as *const _,
-            std::mem::size_of_val(&limits) as u32,
-        )?;
-        AssignProcessToJobObject(job, GetCurrentProcess())?;
-    }
+    // Retain ownership until process exit (main calls exit); a guard dropped
+    // while it contained this launcher would terminate the launcher itself.
+    let job = crate::windows_job::ProcessJob::new()?;
+    job.assign(unsafe { GetCurrentProcess() })?;
+    std::mem::forget(job);
     Ok(())
 }
 

@@ -1,18 +1,24 @@
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+};
 use tanzakoo_lib::{agent_setup, external_agents, model::AgentConfig, store::Store};
 #[cfg(not(feature = "app-sandbox"))]
 use tanzakoo_lib::{model::ChatSettings, projects::Projects};
 
 fn directory() -> PathBuf {
+    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
     let path = std::env::temp_dir().join(format!(
-        "tanzakoo-external-{}-{}",
+        "tanzakoo-external-{}-{}-{}",
         std::process::id(),
+        NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
     ));
-    std::fs::create_dir_all(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
     path
 }
 

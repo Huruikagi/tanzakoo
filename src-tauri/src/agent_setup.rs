@@ -1,8 +1,7 @@
 //! App-owned runtime and credentials. Reading a board never calls this module's probe.
 use crate::{model::*, store::Store};
 use agent_client_protocol::{
-    AcpAgent, AcpAgentConfig, Agent, ConnectionTo, UntypedMessage,
-    schema::{ProtocolVersion, v1::*},
+    AcpAgentConfig, Agent, UntypedMessage, schema::ProtocolVersion, v1::ConnectionTo, v1::schema::*,
 };
 use std::{
     path::PathBuf,
@@ -150,6 +149,10 @@ pub fn launch_with_review(
         .env("INITIAL_AGENT_MODE", "read-only");
     if managed {
         launch = launch
+            .env(
+                "TANZAKOO_ACP_PROCESS_GATE",
+                if cfg!(windows) { "1" } else { "" },
+            )
             .env("NODE_OPTIONS", "")
             .env("TANZAKOO_PLAN_MODEL", "")
             .env("TANZAKOO_REVIEW_MODEL", review_model.unwrap_or(""));
@@ -254,7 +257,7 @@ async fn probe_launch(
     let auth_seen = Arc::new(Notify::new());
     let (notify_auth, notify_seen) = (auth.clone(), auth_seen.clone());
     let job = agent_client_protocol::Client
-        .builder()
+        .v1()
         .on_receive_notification(
             async move |notice: UntypedMessage, _cx| {
                 if notice.method == AUTH_STATUS_UPDATE
@@ -268,7 +271,7 @@ async fn probe_launch(
             agent_client_protocol::on_receive_notification!(),
         )
         .connect_with(
-            AcpAgent::new(launch),
+            crate::acp_process::ProcessAgent(launch),
             |cx: ConnectionTo<Agent>| async move {
                 let initialized = cx
                     .send_request(InitializeRequest::new(ProtocolVersion::V1))
